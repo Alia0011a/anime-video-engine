@@ -1,0 +1,30 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<style>html,body{margin:0;background:#000;overflow:hidden}canvas{display:block}</style>
+<script type="importmap">
+{ "imports": { "three": "/node_modules/three/build/three.module.js" } }
+</script>
+</head>
+<body>
+<script type="module">
+try {
+  const { createStage } = await import('/src/scene.js');
+  const p = new URLSearchParams(location.search);
+  const w = Number(p.get('w')) || 540;
+  const h = Number(p.get('h')) || 960;
+  const stage = createStage(w, h);
+  document.body.appendChild(stage.renderer.domElement);
+  window.renderFrame = (t) => {
+    stage.update(t);
+    stage.renderer.render(stage.scene, stage.camera);
+    return true;
+  };
+  window.__ready = true;
+} catch (e) {
+  window.__error = String(e && e.stack ? e.stack : e);
+}
+</script>
+</body>
+</html>
