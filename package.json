@@ -1,12 +1,17 @@
-
 {
   "name": "anime-video-engine",
-  "version": "0.0.1",
+  "version": "0.0.2",
   "private": true,
-  "description": "2.5D anime video engine",
+  "description": "2.5D anime video engine (2D characters + 3D environments) for vertical Shorts",
   "type": "module",
   "scripts": {
-    "check": "node -e \"console.log('node', process.version, 'ok')\""
+    "check": "node -e \"console.log('node', process.version, 'ok')\"",
+    "render:draft": "node scripts/render.mjs draft",
+    "render:final": "node scripts/render.mjs final"
+  },
+  "dependencies": {
+    "puppeteer-core": "26.0.0",
+    "three": "0.187.0"
   },
   "engines": {
     "node": ">=20"
