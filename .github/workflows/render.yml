@@ -1,0 +1,71 @@
+name: Render test
+
+on:
+  workflow_dispatch:
+    inputs:
+      preset:
+        description: "Render preset (draft = 540x960 @ 12 fps, final = 1080x1920 @ 24 fps)"
+        type: choice
+        options:
+          - draft
+          - final
+        default: draft
+
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      CHROME_PATH: /usr/bin/google-chrome
+      PRESET: ${{ inputs.preset }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Check FFmpeg and Chrome
+        run: |
+          if ! command -v ffmpeg >/dev/null; then
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq ffmpeg
+          fi
+          ffmpeg -version | head -1
+          "$CHROME_PATH" --version
+
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Render
+        run: node scripts/render.mjs "$PRESET"
+
+      - name: Verify video
+        run: |
+          ffprobe -v error -select_streams v:0 \
+            -show_entries stream=codec_name,width,height,r_frame_rate,nb_frames,duration \
+            -of default=nw=1 "output/test_${PRESET}.mp4" | tee "$RUNNER_TEMP/probe.txt"
+
+      - name: Write summary
+        run: |
+          {
+            echo "## Render result: $PRESET"
+            echo '```json'
+            cat output/timing.json
+            echo
+            echo '```'
+            echo '```'
+            cat "$RUNNER_TEMP/probe.txt"
+            echo '```'
+            echo "Billed Actions minutes = this job's total duration, rounded up to the next minute."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload video
+        uses: actions/upload-artifact@v4
+        with:
+          name: render-${{ inputs.preset }}
+          path: |
+            output/*.mp4
+            output/timing.json
+          retention-days: 3
+          if-no-files-found: error
