@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 
 const clamp = (x) => Math.min(1, Math.max(0, x));
-const ease = (x) => x * x * (3 - 2 * x);
+const ease = (x) => x * x * x * (x * (x * 6 - 15) + 10); // smootherstep
 const lerp = THREE.MathUtils.lerp;
 
 // Placeholder anime-style character drawn on a canvas (no image files needed).
@@ -135,13 +135,13 @@ export function createStage(width, height) {
   // --- placeholder 2D character: a flat plane standing in the 3D scene ---
   const character = new THREE.Mesh(
     new THREE.PlaneGeometry(0.9, 1.8),
-    new THREE.MeshBasicMaterial({ map: makeCharacterTexture(), transparent: true })
+    new THREE.MeshBasicMaterial({ map: makeCharacterTexture(), transparent: true, fog: false })
   );
   scene.add(character);
 
   const blob = new THREE.Mesh(
     new THREE.CircleGeometry(0.5, 24),
-    new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.35 })
+    new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.35, fog: false })
   );
   blob.rotation.x = -Math.PI / 2;
   blob.scale.set(1, 0.55, 1);
@@ -149,32 +149,34 @@ export function createStage(width, height) {
   scene.add(blob);
 
   // --- animation: t is time in seconds (deterministic, no timers) ---
-  const target = new THREE.Vector3(0, 1.05, 0);
-  const DOLLY_END = 4; // seconds
-  const ORBIT_LEN = 6; // seconds
-  const R = 3.8;
+  const target = new THREE.Vector3(0, 0.95, 0); // camera always looks here (keeps her centered)
+  const R_START = 9.0; // camera distance at the start of the dolly-in
+  const R_END = 3.4; // camera distance during the orbit
+  const DOLLY = [0, 4]; // seconds: dolly-in
+  const ORBIT = [3, 10]; // seconds: 180-degree orbit (starts while the dolly is settling)
+  const ORBIT_DEG = 180; // front -> left side -> back
+  const H_START = 1.3; // camera height (metres)
+  const H_END = 1.7; // slight crane up during the orbit
 
   function update(t) {
-    let angle = 0;
-    if (t < DOLLY_END) {
-      // shot 1: dolly-in
-      const k = ease(clamp(t / DOLLY_END));
-      camera.position.set(0, 1.4, lerp(7, R, k));
-    } else {
-      // shot 2: orbit with a slight crane up
-      const k = ease(clamp((t - DOLLY_END) / ORBIT_LEN));
-      angle = THREE.MathUtils.degToRad(25) * k;
-      camera.position.set(
-        target.x + R * Math.sin(angle),
-        lerp(1.4, 1.75, k),
-        target.z + R * Math.cos(angle)
-      );
-    }
+    const kd = ease(clamp((t - DOLLY[0]) / (DOLLY[1] - DOLLY[0])));
+    const ko = ease(clamp((t - ORBIT[0]) / (ORBIT[1] - ORBIT[0])));
+    const r = lerp(R_START, R_END, kd);
+    const a = THREE.MathUtils.degToRad(ORBIT_DEG) * ko;
+    camera.position.set(
+      target.x - r * Math.sin(a),
+      lerp(H_START, H_END, ko),
+      target.z + r * Math.cos(a)
+    );
     camera.lookAt(target);
 
-    // character turns slightly toward the camera and "breathes"
-    character.rotation.y = angle * 0.6;
-    const s = 1 + 0.008 * Math.sin(t * Math.PI);
+    // billboard: turn around the Y axis only, so the sprite always faces
+    // the camera and stays upright (never edge-on)
+    character.rotation.y = Math.atan2(
+      camera.position.x - character.position.x,
+      camera.position.z - character.position.z
+    );
+    const s = 1 + 0.008 * Math.sin(t * Math.PI); // gentle "breathing"
     character.scale.y = s;
     character.position.y = 0.9 * s;
   }
