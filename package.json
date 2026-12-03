@@ -1,0 +1,14 @@
+
+{
+  "name": "anime-video-engine",
+  "version": "0.0.1",
+  "private": true,
+  "description": "2.5D anime video engine",
+  "type": "module",
+  "scripts": {
+    "check": "node -e \"console.log('node', process.version, 'ok')\""
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
