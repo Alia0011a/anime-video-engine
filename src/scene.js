@@ -1,5 +1,5 @@
-
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
 const clamp = (x) => Math.min(1, Math.max(0, x));
 const ease = (x) => x * x * x * (x * (x * 6 - 15) + 10);
@@ -123,7 +123,7 @@ function createMannequin() {
   return root;
 }
 
-export function createStage(width, height, sceneConfig) {
+export async function createStage(width, height, sceneConfig) {
   const renderer = new THREE.WebGLRenderer({ antialias: true });
   renderer.setPixelRatio(1);
   renderer.setSize(width, height);
@@ -132,82 +132,47 @@ export function createStage(width, height, sceneConfig) {
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
 
   const scene = new THREE.Scene();
-  scene.background = new THREE.Color(0x2a3060);
-  scene.fog = new THREE.Fog(0x2a3060, 8, 20);
+  scene.background = new THREE.Color(0x0b1220);
+  scene.fog = new THREE.FogExp2(0x0c1526, 0.034);
 
-  const camera = new THREE.PerspectiveCamera(35, width / height, 0.1, 50);
+  const camera = new THREE.PerspectiveCamera(35, width / height, 0.1, 80);
 
-  const mat = (color, rough = 0.9) =>
-    new THREE.MeshStandardMaterial({ color, roughness: rough });
+  // M3: Load 3D Dark Horror Japanese Night Alley environment (.glb)
+  const loader = new GLTFLoader();
+  const gltf = await loader.loadAsync('/assets/environments/horror-alley.glb');
+  const environment = gltf.scene;
+  environment.name = 'horror-alley-environment';
+  environment.traverse((child) => {
+    if (child.isMesh) {
+      child.castShadow = true;
+      child.receiveShadow = true;
+    }
+  });
+  scene.add(environment);
 
-  // Floor.
-  const floor = new THREE.Mesh(
-    new THREE.PlaneGeometry(14, 14),
-    mat(0x6a6f9a)
-  );
-  floor.rotation.x = -Math.PI / 2;
-  floor.receiveShadow = true;
-  scene.add(floor);
+  // Dark Horror + Survival Lighting (moonlight + warm upstairs window contrast)
+  scene.add(new THREE.HemisphereLight(0x5272a8, 0x101622, 1.25));
 
-  // Back wall.
-  const backWall = new THREE.Mesh(
-    new THREE.PlaneGeometry(14, 6),
-    mat(0x5a6396)
-  );
-  backWall.position.set(0, 3, -4);
-  backWall.receiveShadow = true;
-  scene.add(backWall);
+  const moonlight = new THREE.DirectionalLight(0x8db6ff, 2.3);
+  moonlight.position.set(6, 12, 7);
+  moonlight.castShadow = true;
+  moonlight.shadow.mapSize.set(1024, 1024);
+  moonlight.shadow.camera.left = -10;
+  moonlight.shadow.camera.right = 10;
+  moonlight.shadow.camera.top = 10;
+  moonlight.shadow.camera.bottom = -10;
+  moonlight.shadow.camera.far = 35;
+  scene.add(moonlight);
 
-  // Side wall.
-  const sideWall = new THREE.Mesh(
-    new THREE.PlaneGeometry(14, 6),
-    mat(0x6872a8)
-  );
-  sideWall.position.set(-4, 3, 0);
-  sideWall.rotation.y = Math.PI / 2;
-  sideWall.receiveShadow = true;
-  scene.add(sideWall);
+  // Warm amber glow spilling from hero house upstairs window
+  const windowLight = new THREE.PointLight(0xff963a, 24, 26, 1.5);
+  windowLight.position.set(1.7, 4.65, -13.1);
+  scene.add(windowLight);
 
-  // Window glow.
-  const windowGlow = new THREE.Mesh(
-    new THREE.PlaneGeometry(1.6, 2.2),
-    new THREE.MeshBasicMaterial({
-      color: 0xffd9a0,
-      fog: false
-    })
-  );
-  windowGlow.position.set(1.4, 2.3, -3.98);
-  scene.add(windowGlow);
-
-  // Environment props.
-  const addBox = (w, h, d, x, y, z, color) => {
-    const mesh = new THREE.Mesh(
-      new THREE.BoxGeometry(w, h, d),
-      mat(color)
-    );
-    mesh.position.set(x, y, z);
-    mesh.castShadow = true;
-    mesh.receiveShadow = true;
-    scene.add(mesh);
-  };
-
-  addBox(0.9, 0.8, 0.9, -2.3, 0.4, -1.8, 0x7a5c4a);
-  addBox(0.5, 0.5, 0.5, -2.9, 0.25, -0.8, 0x8d6b55);
-  addBox(0.5, 3, 0.5, 2.8, 1.5, -2.2, 0x4a4f78);
-
-  // Lighting.
-  scene.add(new THREE.HemisphereLight(0xaab4f0, 0x4a4066, 2.2));
-
-  const sun = new THREE.DirectionalLight(0xffd2a0, 3.2);
-  sun.position.set(3, 5, 2.5);
-  sun.castShadow = true;
-  sun.shadow.mapSize.set(1024, 1024);
-  sun.shadow.camera.left = -6;
-  sun.shadow.camera.right = 6;
-  sun.shadow.camera.top = 6;
-  sun.shadow.camera.bottom = -6;
-  sun.shadow.camera.far = 20;
-  scene.add(sun);
+  // Subtle cool rim/key light so protagonist reads cleanly during 180-deg orbit
+  const characterFill = new THREE.PointLight(0x7aa8ff, 2.4, 9, 1.5);
+  characterFill.position.set(0.4, 2.3, 2.6);
+  scene.add(characterFill);
 
   // Temporary solid 3D mannequin for camera testing.
   const character = createMannequin();
@@ -227,7 +192,7 @@ export function createStage(width, height, sceneConfig) {
   blob.position.y = 0.01;
   scene.add(blob);
 
-  
+
   const target = new THREE.Vector3(0, 1.05, 0);
   const CAMERA_CONFIG = sceneConfig;
 
@@ -443,6 +408,6 @@ export function createStage(width, height, sceneConfig) {
     camera.lookAt(target);
   }
 
-  
+
   return { renderer, scene, camera, update };
-}
+    }
