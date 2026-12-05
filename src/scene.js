@@ -123,7 +123,7 @@ function createMannequin() {
   return root;
 }
 
-export function createStage(width, height) {
+export function createStage(width, height, sceneConfig) {
   const renderer = new THREE.WebGLRenderer({ antialias: true });
   renderer.setPixelRatio(1);
   renderer.setSize(width, height);
@@ -229,46 +229,17 @@ export function createStage(width, height) {
 
   const target = new THREE.Vector3(0, 1.05, 0);
 
-// Camera sequence configuration.
-const CAMERA_CONFIG = {
-  duration: 10,
-  shots: [
-    {
-      start: 0,
-      end: 4,
-      type: 'dolly',
-      from: {
-        position: [-0.0, 1.3, 9.0],
-        target: [0, 1.05, 0],
-        fov: 35
-      },
-      to: {
-        position: [-0.0, 1.5, 4.1],
-        target: [0, 1.05, 0],
-        fov: 35
-      },
-      easing: 'smooth'
-    },
-    {
-      start: 4,
-      end: 10,
-      type: 'orbit',
-      from: {
-        angle: 0,
-        radius: 4.1,
-        height: 1.5
-      },
-      to: {
-        angle: Math.PI,
-        radius: 4.1,
-        height: 1.75
-      },
-      target: [0, 1.05, 0],
-      fov: 35,
-      easing: 'smooth'
-    }
-  ]
-};
+// Camera sequence configuration loaded from JSON.
+const CAMERA_CONFIG = sceneConfig;
+
+if (
+  !CAMERA_CONFIG ||
+  !Number.isFinite(CAMERA_CONFIG.duration) ||
+  !Array.isArray(CAMERA_CONFIG.shots) ||
+  CAMERA_CONFIG.shots.length === 0
+) {
+  throw new Error('Invalid camera scene configuration');
+}
 
   function update(t) {
   const time = THREE.MathUtils.clamp(
