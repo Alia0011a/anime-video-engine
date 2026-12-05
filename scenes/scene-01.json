@@ -44,9 +44,9 @@
         "fov": 42
       },
       "to": {
-        "position": [0, 1.85, 3.8],
-        "target": [0, 1.5, 0],
-        "fov": 34
+        "position": [0, 2.02, 1.5],
+        "target": [0, 1.95, 0],
+        "fov": 30
       },
       "easing": "smooth"
     },
@@ -56,16 +56,16 @@
       "type": "orbit",
       "from": {
         "angle": 0,
-        "radius": 3.8,
-        "height": 1.85
+        "radius": 1.5,
+        "height": 2.02
       },
       "to": {
         "angle": 3.14159,
         "radius": 3.8,
-        "height": 1.85
+        "height": 2.02
       },
-      "target": [0, 1.5, 0],
-      "fov": 34,
+      "target": [0, 1.95, 0],
+      "fov": 30,
       "easing": "smooth"
     }
   ]
