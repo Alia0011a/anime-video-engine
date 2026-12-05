@@ -260,7 +260,7 @@ if (
 
   const k = shot.easing === 'smooth' ? ease(progress) : progress;
 
-  if (shot.type === 'dolly') {
+  if (shot.type === 'dolly' || shot.type === 'track') {
     const from = new THREE.Vector3(...shot.from.position);
     const to = new THREE.Vector3(...shot.to.position);
 
@@ -272,9 +272,8 @@ if (
     target.lerpVectors(lookFrom, lookTo, k);
 
     camera.fov = lerp(shot.from.fov, shot.to.fov, k);
-  }
 
-  if (shot.type === 'orbit') {
+  } else if (shot.type === 'orbit') {
     const angle = lerp(
       shot.from.angle,
       shot.to.angle,
@@ -301,10 +300,28 @@ if (
 
     target.set(...shot.target);
     camera.fov = shot.fov;
+
+  } else {
+    throw new Error(`Unsupported camera shot type: ${shot.type}`);
+  }
+
+  // Optional handheld camera shake.
+  if (shot.shake) {
+    const amount = Number.isFinite(shot.shake.amount)
+      ? shot.shake.amount
+      : 0.025;
+
+    const frequency = Number.isFinite(shot.shake.frequency)
+      ? shot.shake.frequency
+      : 18;
+
+    camera.position.x += Math.sin(time * frequency) * amount;
+    camera.position.y += Math.cos(time * frequency * 1.37) * amount * 0.65;
   }
 
   camera.updateProjectionMatrix();
   camera.lookAt(target);
+
 }
   return { renderer, scene, camera, update };
 }
