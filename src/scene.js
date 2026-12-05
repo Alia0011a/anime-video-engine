@@ -229,35 +229,111 @@ export function createStage(width, height) {
 
   const target = new THREE.Vector3(0, 1.05, 0);
 
-  const R_START = 9.0;
-  const R_END = 4.1;
-  const DOLLY = [0, 4];
-  const ORBIT = [3, 10];
-  const ORBIT_DEG = 180;
-  const H_START = 1.3;
-  const H_END = 1.75;
+// Camera sequence configuration.
+const CAMERA_CONFIG = {
+  duration: 10,
+  shots: [
+    {
+      start: 0,
+      end: 4,
+      type: 'dolly',
+      from: {
+        position: [-0.0, 1.3, 9.0],
+        target: [0, 1.05, 0],
+        fov: 35
+      },
+      to: {
+        position: [-0.0, 1.5, 4.1],
+        target: [0, 1.05, 0],
+        fov: 35
+      },
+      easing: 'smooth'
+    },
+    {
+      start: 4,
+      end: 10,
+      type: 'orbit',
+      from: {
+        angle: 0,
+        radius: 4.1,
+        height: 1.5
+      },
+      to: {
+        angle: Math.PI,
+        radius: 4.1,
+        height: 1.75
+      },
+      target: [0, 1.05, 0],
+      fov: 35,
+      easing: 'smooth'
+    }
+  ]
+};
 
   function update(t) {
-    const kd = ease(
-      clamp((t - DOLLY[0]) / (DOLLY[1] - DOLLY[0]))
+  const time = THREE.MathUtils.clamp(
+    t,
+    0,
+    CAMERA_CONFIG.duration
+  );
+
+  const shot = CAMERA_CONFIG.shots.find(
+    (s) => time >= s.start && time <= s.end
+  );
+
+  if (!shot) return;
+
+  const progress = clamp(
+    (time - shot.start) / (shot.end - shot.start)
+  );
+
+  const k = shot.easing === 'smooth' ? ease(progress) : progress;
+
+  if (shot.type === 'dolly') {
+    const from = new THREE.Vector3(...shot.from.position);
+    const to = new THREE.Vector3(...shot.to.position);
+
+    camera.position.lerpVectors(from, to, k);
+
+    const lookFrom = new THREE.Vector3(...shot.from.target);
+    const lookTo = new THREE.Vector3(...shot.to.target);
+
+    target.lerpVectors(lookFrom, lookTo, k);
+
+    camera.fov = lerp(shot.from.fov, shot.to.fov, k);
+  }
+
+  if (shot.type === 'orbit') {
+    const angle = lerp(
+      shot.from.angle,
+      shot.to.angle,
+      k
     );
 
-    const ko = ease(
-      clamp((t - ORBIT[0]) / (ORBIT[1] - ORBIT[0]))
+    const radius = lerp(
+      shot.from.radius,
+      shot.to.radius,
+      k
     );
 
-    const radius = lerp(R_START, R_END, kd);
-    const angle = THREE.MathUtils.degToRad(ORBIT_DEG) * ko;
+    const height = lerp(
+      shot.from.height,
+      shot.to.height,
+      k
+    );
 
-    // Only camera moves. Character and environment remain fixed.
     camera.position.set(
       -radius * Math.sin(angle),
-      lerp(H_START, H_END, ko),
+      height,
       radius * Math.cos(angle)
     );
 
-    camera.lookAt(target);
+    target.set(...shot.target);
+    camera.fov = shot.fov;
   }
 
+  camera.updateProjectionMatrix();
+  camera.lookAt(target);
+}
   return { renderer, scene, camera, update };
 }
