@@ -227,101 +227,220 @@ export function createStage(width, height, sceneConfig) {
   blob.position.y = 0.01;
   scene.add(blob);
 
+  
   const target = new THREE.Vector3(0, 1.05, 0);
+  const CAMERA_CONFIG = sceneConfig;
 
-// Camera sequence configuration loaded from JSON.
-const CAMERA_CONFIG = sceneConfig;
+  const supportedTypes = new Set([
+    'dolly',
+    'track',
+    'pan',
+    'tilt',
+    'orbit'
+  ]);
 
-if (
-  !CAMERA_CONFIG ||
-  !Number.isFinite(CAMERA_CONFIG.duration) ||
-  !Array.isArray(CAMERA_CONFIG.shots) ||
-  CAMERA_CONFIG.shots.length === 0
-) {
-  throw new Error('Invalid camera scene configuration');
-}
+  const validVector = (v) =>
+    Array.isArray(v) &&
+    v.length === 3 &&
+    v.every(Number.isFinite);
+
+  if (
+    !CAMERA_CONFIG ||
+    !Number.isFinite(CAMERA_CONFIG.duration) ||
+    CAMERA_CONFIG.duration <= 0 ||
+    !Array.isArray(CAMERA_CONFIG.shots) ||
+    CAMERA_CONFIG.shots.length === 0
+  ) {
+    throw new Error('Invalid camera scene configuration');
+  }
+
+  let previousEnd = 0;
+
+  for (const [index, shot] of CAMERA_CONFIG.shots.entries()) {
+    if (
+      !Number.isFinite(shot.start) ||
+      !Number.isFinite(shot.end) ||
+      shot.start < 0 ||
+      shot.end <= shot.start ||
+      shot.end > CAMERA_CONFIG.duration ||
+      shot.start < previousEnd - 0.000001 ||
+      !supportedTypes.has(shot.type)
+    ) {
+      throw new Error(`Invalid camera shot at index ${index}`);
+    }
+
+    previousEnd = shot.end;
+
+    if (shot.type === 'orbit') {
+      if (
+        !validVector(shot.target) ||
+        !shot.from ||
+        !shot.to ||
+        !['angle', 'radius', 'height'].every(
+          key =>
+            Number.isFinite(shot.from[key]) &&
+            Number.isFinite(shot.to[key])
+        ) ||
+        !Number.isFinite(shot.fov)
+      ) {
+        throw new Error(`Invalid orbit data at shot ${index}`);
+      }
+    } else if (
+      !shot.from ||
+      !shot.to ||
+      !validVector(shot.from.position) ||
+      !validVector(shot.to.position) ||
+      !validVector(shot.from.target) ||
+      !validVector(shot.to.target) ||
+      !Number.isFinite(shot.from.fov) ||
+      !Number.isFinite(shot.to.fov)
+    ) {
+      throw new Error(`Invalid camera pose at shot ${index}`);
+    }
+  }
+
+  const smoothStep = x => x * x * (3 - 2 * x);
+
+  const easeInOut = x =>
+    x < 0.5
+      ? 4 * x * x * x
+      : 1 - Math.pow(-2 * x + 2, 3) / 2;
+
+  function getEasedProgress(shot, progress) {
+    switch (shot.easing) {
+      case 'linear':
+        return progress;
+
+      case 'ease-in':
+        return progress * progress;
+
+      case 'ease-out':
+        return 1 - Math.pow(1 - progress, 2);
+
+      case 'ease-in-out':
+        return easeInOut(progress);
+
+      case 'smooth':
+      default:
+        return smoothStep(progress);
+    }
+  }
 
   function update(t) {
-  const time = THREE.MathUtils.clamp(
-    t,
-    0,
-    CAMERA_CONFIG.duration
-  );
-
-  const shot = CAMERA_CONFIG.shots.find(
-    (s) => time >= s.start && time <= s.end
-  );
-
-  if (!shot) return;
-
-  const progress = clamp(
-    (time - shot.start) / (shot.end - shot.start)
-  );
-
-  const k = shot.easing === 'smooth' ? ease(progress) : progress;
-
-  if (shot.type === 'dolly' || shot.type === 'track') {
-    const from = new THREE.Vector3(...shot.from.position);
-    const to = new THREE.Vector3(...shot.to.position);
-
-    camera.position.lerpVectors(from, to, k);
-
-    const lookFrom = new THREE.Vector3(...shot.from.target);
-    const lookTo = new THREE.Vector3(...shot.to.target);
-
-    target.lerpVectors(lookFrom, lookTo, k);
-
-    camera.fov = lerp(shot.from.fov, shot.to.fov, k);
-
-  } else if (shot.type === 'orbit') {
-    const angle = lerp(
-      shot.from.angle,
-      shot.to.angle,
-      k
+    const time = THREE.MathUtils.clamp(
+      t,
+      0,
+      CAMERA_CONFIG.duration
     );
 
-    const radius = lerp(
-      shot.from.radius,
-      shot.to.radius,
-      k
+    const shotIndex = CAMERA_CONFIG.shots.findIndex(
+      (shot, index) =>
+        time >= shot.start &&
+        (
+          time < shot.end ||
+          (
+            index === CAMERA_CONFIG.shots.length - 1 &&
+            time <= shot.end
+          )
+        )
     );
 
-    const height = lerp(
-      shot.from.height,
-      shot.to.height,
-      k
+    if (shotIndex === -1) return;
+
+    const shot = CAMERA_CONFIG.shots[shotIndex];
+
+    const progress = clamp(
+      (time - shot.start) / (shot.end - shot.start)
     );
 
-    camera.position.set(
-      -radius * Math.sin(angle),
-      height,
-      radius * Math.cos(angle)
-    );
+    const k = getEasedProgress(shot, progress);
 
-    target.set(...shot.target);
-    camera.fov = shot.fov;
+    if (shot.type === 'orbit') {
+      const angle = lerp(
+        shot.from.angle,
+        shot.to.angle,
+        k
+      );
 
-  } else {
-    throw new Error(`Unsupported camera shot type: ${shot.type}`);
+      const radius = lerp(
+        shot.from.radius,
+        shot.to.radius,
+        k
+      );
+
+      const height = lerp(
+        shot.from.height,
+        shot.to.height,
+        k
+      );
+
+      camera.position.set(
+        -radius * Math.sin(angle),
+        height,
+        radius * Math.cos(angle)
+      );
+
+      target.set(...shot.target);
+      camera.fov = shot.fov;
+    } else {
+      const fromPosition = new THREE.Vector3(
+        ...shot.from.position
+      );
+
+      const toPosition = new THREE.Vector3(
+        ...shot.to.position
+      );
+
+      const fromTarget = new THREE.Vector3(
+        ...shot.from.target
+      );
+
+      const toTarget = new THREE.Vector3(
+        ...shot.to.target
+      );
+
+      camera.position.lerpVectors(
+        fromPosition,
+        toPosition,
+        k
+      );
+
+      target.lerpVectors(
+        fromTarget,
+        toTarget,
+        k
+      );
+
+      camera.fov = lerp(
+        shot.from.fov,
+        shot.to.fov,
+        k
+      );
+    }
+
+    if (shot.shake) {
+      const amount = Number.isFinite(shot.shake.amount)
+        ? Math.max(0, shot.shake.amount)
+        : 0.025;
+
+      const frequency = Number.isFinite(shot.shake.frequency)
+        ? Math.max(0, shot.shake.frequency)
+        : 18;
+
+      const fadeIn = clamp(progress / 0.15);
+      const fadeOut = clamp((1 - progress) / 0.15);
+      const strength = amount * Math.min(fadeIn, fadeOut);
+
+      camera.position.x +=
+        Math.sin(time * frequency) * strength;
+
+      camera.position.y +=
+        Math.cos(time * frequency * 1.37) *
+        strength * 0.65;
+    }
+
+    camera.updateProjectionMatrix();
+    camera.lookAt(target);
   }
 
-  // Optional handheld camera shake.
-  if (shot.shake) {
-    const amount = Number.isFinite(shot.shake.amount)
-      ? shot.shake.amount
-      : 0.025;
-
-    const frequency = Number.isFinite(shot.shake.frequency)
-      ? shot.shake.frequency
-      : 18;
-
-    camera.position.x += Math.sin(time * frequency) * amount;
-    camera.position.y += Math.cos(time * frequency * 1.37) * amount * 0.65;
-  }
-
-  camera.updateProjectionMatrix();
-  camera.lookAt(target);
-
-}
   return { renderer, scene, camera, update };
-}
