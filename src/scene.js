@@ -443,4 +443,6 @@ export function createStage(width, height, sceneConfig) {
     camera.lookAt(target);
   }
 
+  
   return { renderer, scene, camera, update };
+}
