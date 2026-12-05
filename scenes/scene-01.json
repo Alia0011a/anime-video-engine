@@ -4,7 +4,7 @@
   "shots": [
     {
       "start": 0,
-      "end": 3,
+      "end": 2,
       "type": "dolly",
       "from": {
         "position": [0, 1.8, 9],
@@ -19,13 +19,29 @@
       "easing": "smooth"
     },
     {
-      "start": 3,
-      "end": 6,
+      "start": 2,
+      "end": 4,
       "type": "dolly",
       "from": {
         "position": [0, 1.8, 7],
         "target": [0, 1.05, 0],
         "fov": 50
+      },
+      "to": {
+        "position": [0, 1.85, 4.8],
+        "target": [0, 1.35, 0],
+        "fov": 42
+      },
+      "easing": "smooth"
+    },
+    {
+      "start": 4,
+      "end": 6,
+      "type": "dolly",
+      "from": {
+        "position": [0, 1.85, 4.8],
+        "target": [0, 1.35, 0],
+        "fov": 42
       },
       "to": {
         "position": [0, 1.85, 3.8],
