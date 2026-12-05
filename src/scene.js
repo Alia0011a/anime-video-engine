@@ -130,14 +130,66 @@ export async function createStage(width, height, sceneConfig) {
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.18;
 
   const scene = new THREE.Scene();
-  scene.background = new THREE.Color(0x0b1220);
-  scene.fog = new THREE.FogExp2(0x0c1526, 0.034);
+  scene.background = new THREE.Color(0x060b14);
+  scene.fog = new THREE.FogExp2(0x0b1526, 0.032);
 
-  const camera = new THREE.PerspectiveCamera(35, width / height, 0.1, 80);
+  const camera = new THREE.PerspectiveCamera(35, width / height, 0.1, 120);
 
-  // M3: Load 3D Dark Horror Japanese Night Alley environment (.glb)
+  // Moonlit horror night sky gradient dome + soft moon glow
+  const skyCanvas = document.createElement('canvas');
+  skyCanvas.width = 256;
+  skyCanvas.height = 256;
+  const sctx = skyCanvas.getContext('2d');
+  const skyGrad = sctx.createLinearGradient(0, 0, 0, 256);
+  skyGrad.addColorStop(0.0, '#040812');
+  skyGrad.addColorStop(0.45, '#0b1628');
+  skyGrad.addColorStop(0.72, '#1a2f4d');
+  skyGrad.addColorStop(1.0, '#0a1220');
+  sctx.fillStyle = skyGrad;
+  sctx.fillRect(0, 0, 256, 256);
+  const skyTex = new THREE.CanvasTexture(skyCanvas);
+  skyTex.colorSpace = THREE.SRGBColorSpace;
+  const skyDome = new THREE.Mesh(
+    new THREE.SphereGeometry(65, 24, 16),
+    new THREE.MeshBasicMaterial({ map: skyTex, side: THREE.BackSide, fog: false })
+  );
+  scene.add(skyDome);
+
+  // Helper: soft radial glow / mist texture
+  function makeRadialTex(innerColor, midColor) {
+    const c = document.createElement('canvas');
+    c.width = 128;
+    c.height = 128;
+    const ctx = c.getContext('2d');
+    const g = ctx.createRadialGradient(64, 64, 2, 64, 64, 62);
+    g.addColorStop(0.0, innerColor);
+    g.addColorStop(0.35, midColor);
+    g.addColorStop(1.0, 'rgba(0,0,0,0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, 128, 128);
+    const t = new THREE.CanvasTexture(c);
+    t.colorSpace = THREE.SRGBColorSpace;
+    return t;
+  }
+
+  // Soft misty moon halo behind forest treeline
+  const moonHalo = new THREE.Sprite(
+    new THREE.SpriteMaterial({
+      map: makeRadialTex('rgba(215,235,255,0.95)', 'rgba(110,160,225,0.32)'),
+      transparent: true,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      fog: false
+    })
+  );
+  moonHalo.position.set(3.5, 19, -46);
+  moonHalo.scale.set(18, 18, 1);
+  scene.add(moonHalo);
+
+  // M3 v2: Load textured 3D Dark Horror Japanese Night Alley (.glb)
   const loader = new GLTFLoader();
   const gltf = await loader.loadAsync('/assets/environments/horror-alley.glb');
   const environment = gltf.scene;
@@ -150,29 +202,90 @@ export async function createStage(width, height, sceneConfig) {
   });
   scene.add(environment);
 
-  // Dark Horror + Survival Lighting (moonlight + warm upstairs window contrast)
-  scene.add(new THREE.HemisphereLight(0x5272a8, 0x101622, 1.25));
+  // High-contrast chiaroscuro horror lighting
+  scene.add(new THREE.HemisphereLight(0x3a5d90, 0x060910, 0.42));
 
-  const moonlight = new THREE.DirectionalLight(0x8db6ff, 2.3);
-  moonlight.position.set(6, 12, 7);
+  // Dramatic back-side moonlight casting long shadows & crisp rim light
+  const moonlight = new THREE.DirectionalLight(0x92c4ff, 3.0);
+  moonlight.position.set(8, 15, -14);
   moonlight.castShadow = true;
   moonlight.shadow.mapSize.set(1024, 1024);
-  moonlight.shadow.camera.left = -10;
-  moonlight.shadow.camera.right = 10;
-  moonlight.shadow.camera.top = 10;
-  moonlight.shadow.camera.bottom = -10;
-  moonlight.shadow.camera.far = 35;
+  moonlight.shadow.camera.left = -12;
+  moonlight.shadow.camera.right = 12;
+  moonlight.shadow.camera.top = 12;
+  moonlight.shadow.camera.bottom = -12;
+  moonlight.shadow.camera.far = 42;
   scene.add(moonlight);
 
-  // Warm amber glow spilling from hero house upstairs window
-  const windowLight = new THREE.PointLight(0xff963a, 24, 26, 1.5);
-  windowLight.position.set(1.7, 4.65, -13.1);
+  // Alley pole streetlamp SpotLight + volumetric beam cone
+  const streetLamp = new THREE.SpotLight(0xa8d0ff, 46, 22, Math.PI * 0.34, 0.72, 1.5);
+  streetLamp.position.set(3.9, 5.45, -7.2);
+  streetLamp.target.position.set(0.8, 0, -5.8);
+  streetLamp.castShadow = true;
+  scene.add(streetLamp);
+  scene.add(streetLamp.target);
+
+  const lampCone = new THREE.Mesh(
+    new THREE.ConeGeometry(2.6, 5.6, 20, 1, true),
+    new THREE.MeshBasicMaterial({
+      color: 0x8ebeff,
+      transparent: true,
+      opacity: 0.09,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false
+    })
+  );
+  lampCone.position.set(3.2, 2.75, -6.9);
+  lampCone.rotation.z = -0.22;
+  lampCone.rotation.x = 0.1;
+  scene.add(lampCone);
+
+  // Hero house warm amber upstairs window PointLight + soft cinema bloom
+  const windowLight = new THREE.PointLight(0xff8c2b, 40, 24, 1.5);
+  windowLight.position.set(1.7, 4.65, -13.0);
   scene.add(windowLight);
 
-  // Subtle cool rim/key light so protagonist reads cleanly during 180-deg orbit
-  const characterFill = new THREE.PointLight(0x7aa8ff, 2.4, 9, 1.5);
-  characterFill.position.set(0.4, 2.3, 2.6);
-  scene.add(characterFill);
+  const windowBloom = new THREE.Sprite(
+    new THREE.SpriteMaterial({
+      map: makeRadialTex('rgba(255,175,85,0.75)', 'rgba(255,115,35,0.22)'),
+      transparent: true,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false
+    })
+  );
+  windowBloom.position.set(1.7, 4.65, -13.45);
+  windowBloom.scale.set(5.5, 4.2, 1);
+  scene.add(windowBloom);
+
+  // Moody protagonist key/rim fill so character reads clearly in close-up & 180-deg orbit
+  const characterKey = new THREE.SpotLight(0x88baff, 9.5, 13, Math.PI * 0.32, 0.85, 1.4);
+  characterKey.position.set(-2.2, 3.4, 3.6);
+  characterKey.target.position.set(0, 1.3, 0);
+  scene.add(characterKey);
+  scene.add(characterKey.target);
+
+  // Low-lying volumetric ground mist layers drifting over wet asphalt
+  const mistTex = makeRadialTex('rgba(130,170,215,0.22)', 'rgba(85,125,175,0.09)');
+  const mistLayers = [];
+  for (let i = 0; i < 12; i++) {
+    const m = new THREE.Sprite(
+      new THREE.SpriteMaterial({
+        map: mistTex,
+        transparent: true,
+        opacity: 0.55,
+        depthWrite: false
+      })
+    );
+    const baseX = ((i % 3) - 1) * 2.4;
+    const baseY = 0.45 + (i % 4) * 0.22;
+    const baseZ = 4.0 - i * 1.9;
+    m.position.set(baseX, baseY, baseZ);
+    m.scale.set(6.5 + (i % 3) * 1.6, 2.2 + (i % 2) * 0.8, 1);
+    m.userData = { baseX, speed: 0.18 + (i % 3) * 0.08, phase: i * 1.1 };
+    scene.add(m);
+    mistLayers.push(m);
+  }
 
   // Temporary solid 3D mannequin for camera testing.
   const character = createMannequin();
@@ -404,10 +517,14 @@ export async function createStage(width, height, sceneConfig) {
         strength * 0.65;
     }
 
+    for (const m of mistLayers) {
+      m.position.x = m.userData.baseX + Math.sin(time * m.userData.speed + m.userData.phase) * 0.65;
+    }
+
     camera.updateProjectionMatrix();
     camera.lookAt(target);
   }
 
 
   return { renderer, scene, camera, update };
-    }
+                                }
