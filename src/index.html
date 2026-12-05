@@ -16,7 +16,8 @@ canvas {
 <script type="importmap">
 {
   "imports": {
-    "three": "/node_modules/three/build/three.module.js"
+    "three": "/node_modules/three/build/three.module.js",
+    "three/addons/": "/node_modules/three/examples/jsm/"
   }
 }
 </script>
@@ -40,7 +41,7 @@ try {
 
   const sceneConfig = await response.json();
 
-  const stage = createStage(w, h, sceneConfig);
+  const stage = await createStage(w, h, sceneConfig);
 
   document.body.appendChild(stage.renderer.domElement);
 
