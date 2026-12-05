@@ -4,68 +4,84 @@
   "shots": [
     {
       "start": 0,
-      "end": 2,
+      "end": 1.8,
       "type": "dolly",
       "from": {
-        "position": [0, 1.8, 9],
-        "target": [0, 1.05, 0],
+        "position": [0, 1.15, 9],
+        "target": [0, 1.15, 0],
         "fov": 50
       },
       "to": {
-        "position": [0, 1.8, 7],
-        "target": [0, 1.05, 0],
+        "position": [0, 1.15, 7.2],
+        "target": [0, 1.15, 0],
         "fov": 50
       },
       "easing": "smooth"
     },
     {
-      "start": 2,
-      "end": 4,
+      "start": 1.8,
+      "end": 3.8,
       "type": "dolly",
       "from": {
-        "position": [0, 1.8, 7],
-        "target": [0, 1.05, 0],
+        "position": [0, 1.15, 7.2],
+        "target": [0, 1.15, 0],
         "fov": 50
       },
       "to": {
-        "position": [0, 1.85, 4.8],
-        "target": [0, 1.35, 0],
+        "position": [2.1, 1.35, 5.2],
+        "target": [0, 1.2, 0],
+        "fov": 45
+      },
+      "easing": "smooth"
+    },
+    {
+      "start": 3.8,
+      "end": 5.5,
+      "type": "dolly",
+      "from": {
+        "position": [2.1, 1.35, 5.2],
+        "target": [0, 1.2, 0],
+        "fov": 45
+      },
+      "to": {
+        "position": [0, 1.9, 3.4],
+        "target": [0, 1.75, 0],
+        "fov": 38
+      },
+      "easing": "smooth"
+    },
+    {
+      "start": 5.5,
+      "end": 7,
+      "type": "dolly",
+      "from": {
+        "position": [0, 1.9, 3.4],
+        "target": [0, 1.75, 0],
+        "fov": 38
+      },
+      "to": {
+        "position": [0, 1.8, 4.5],
+        "target": [0, 1.2, 0],
         "fov": 42
       },
       "easing": "smooth"
     },
     {
-      "start": 4,
-      "end": 6,
-      "type": "dolly",
-      "from": {
-        "position": [0, 1.85, 4.8],
-        "target": [0, 1.35, 0],
-        "fov": 42
-      },
-      "to": {
-        "position": [0, 2.02, 1.5],
-        "target": [0, 1.95, 0],
-        "fov": 30
-      },
-      "easing": "smooth"
-    },
-    {
-      "start": 6,
+      "start": 7,
       "end": 10,
       "type": "orbit",
       "from": {
         "angle": 0,
-        "radius": 1.5,
-        "height": 2.02
+        "radius": 4.5,
+        "height": 1.8
       },
       "to": {
         "angle": 3.14159,
-        "radius": 3.8,
-        "height": 2.02
+        "radius": 4.5,
+        "height": 1.8
       },
-      "target": [0, 1.95, 0],
-      "fov": 30,
+      "target": [0, 1.2, 0],
+      "fov": 42,
       "easing": "smooth"
     }
   ]
