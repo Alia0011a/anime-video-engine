@@ -137,7 +137,7 @@ export async function createStage(width, height, sceneConfig) {
   moonlight.shadow.camera.far = 42;
   scene.add(moonlight);
 
-  // Alley pole streetlamp SpotLight + volumetric beam cone
+  // Alley pole streetlamp SpotLight + soft GLSL volumetric light shaft (M3.3)
   const streetLamp = new THREE.SpotLight(0xa8d0ff, 46, 22, Math.PI * 0.34, 0.72, 1.5);
   streetLamp.position.set(3.9, 5.45, -7.2);
   streetLamp.target.position.set(0.8, 0, -5.8);
@@ -145,21 +145,123 @@ export async function createStage(width, height, sceneConfig) {
   scene.add(streetLamp);
   scene.add(streetLamp.target);
 
-  const lampCone = new THREE.Mesh(
-    new THREE.ConeGeometry(2.6, 5.6, 20, 1, true),
-    new THREE.MeshBasicMaterial({
-      color: 0x8ebeff,
+  // Soft radial lamp bulb glow halo
+  const lampHalo = new THREE.Sprite(
+    new THREE.SpriteMaterial({
+      map: makeRadialTex('rgba(215,235,255,0.92)', 'rgba(120,175,245,0.28)'),
       transparent: true,
-      opacity: 0.09,
-      side: THREE.DoubleSide,
       blending: THREE.AdditiveBlending,
       depthWrite: false
     })
   );
-  lampCone.position.set(3.2, 2.75, -6.9);
+  lampHalo.position.set(3.85, 5.46, -7.2);
+  lampHalo.scale.set(1.8, 1.8, 1);
+  scene.add(lampHalo);
+
+  // Custom soft volumetric light shaft shader (Fresnel edge fade + vertical falloff + subtle mist wisps)
+  const lampBeamMat = new THREE.ShaderMaterial({
+    uniforms: {
+      uColor: { value: new THREE.Color(0x8ebeff) },
+      uTime: { value: 0.0 },
+      uOpacity: { value: 0.24 }
+    },
+    vertexShader: `
+      varying vec2 vUv;
+      varying vec3 vNormal;
+      varying vec3 vViewDir;
+      void main() {
+        vUv = uv;
+        vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
+        vNormal = normalize(normalMatrix * normal);
+        vViewDir = normalize(-mvPos.xyz);
+        gl_Position = projectionMatrix * mvPos;
+      }
+    `,
+    fragmentShader: `
+      uniform vec3 uColor;
+      uniform float uTime;
+      uniform float uOpacity;
+      varying vec2 vUv;
+      varying vec3 vNormal;
+      varying vec3 vViewDir;
+      void main() {
+        // Soft Fresnel falloff eliminates hard triangular cone edges
+        float edge = pow(abs(dot(normalize(vNormal), normalize(vViewDir))), 2.35);
+        // Smooth vertical fade: brighter near lamp head (vUv.y = 1), softly dissolving at ground (vUv.y = 0)
+        float vFade = smoothstep(0.0, 0.42, vUv.y) * smoothstep(1.0, 0.86, vUv.y);
+        // Subtle drifting fog wisps inside the beam
+        float wisp = 0.84 + 0.16 * sin(vUv.y * 9.0 - uTime * 0.9 + sin(vUv.x * 12.56 + uTime * 0.4));
+        float alpha = edge * vFade * wisp * uOpacity;
+        gl_FragColor = vec4(uColor, alpha);
+      }
+    `,
+    transparent: true,
+    side: THREE.FrontSide,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false
+  });
+  const lampCone = new THREE.Mesh(
+    new THREE.ConeGeometry(2.8, 5.7, 36, 12, true),
+    lampBeamMat
+  );
+  lampCone.position.set(3.2, 2.72, -6.9);
   lampCone.rotation.z = -0.22;
   lampCone.rotation.x = 0.1;
   scene.add(lampCone);
+
+  // Subtle floating dust/mist motes caught inside the streetlamp beam (M3.4)
+  const moteCount = 36;
+  const motePositions = new Float32Array(moteCount * 3);
+  const moteBase = [];
+  for (let i = 0; i < moteCount; i++) {
+    const mx = 2.0 + ((i * 37) % 100) / 100 * 2.5;
+    const my = 0.4 + ((i * 53) % 100) / 100 * 4.7;
+    const mz = -8.2 + ((i * 29) % 100) / 100 * 2.4;
+    motePositions[i * 3] = mx;
+    motePositions[i * 3 + 1] = my;
+    motePositions[i * 3 + 2] = mz;
+    moteBase.push({ x: mx, y: my, z: mz, phase: i * 0.9 });
+  }
+  const moteGeo = new THREE.BufferGeometry();
+  moteGeo.setAttribute('position', new THREE.BufferAttribute(motePositions, 3));
+  const motePoints = new THREE.Points(
+    moteGeo,
+    new THREE.PointsMaterial({
+      map: makeRadialTex('rgba(200,225,255,0.85)', 'rgba(130,175,235,0.22)'),
+      size: 0.14,
+      transparent: true,
+      opacity: 0.42,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false
+    })
+  );
+  scene.add(motePoints);
+
+  // Soft-feathered glossy rainwater puddles blending smoothly into wet cracked asphalt (M3.2 + M3.3)
+  const puddleAlpha = makeRadialTex('rgba(255,255,255,0.85)', 'rgba(255,255,255,0.28)');
+  const puddleMat = new THREE.MeshStandardMaterial({
+    color: 0x0b121e,
+    roughness: 0.05,
+    metalness: 0.30,
+    transparent: true,
+    opacity: 0.62,
+    alphaMap: puddleAlpha,
+    depthWrite: false
+  });
+  for (const [px, pz, sx, sz, rot] of [
+    [-1.4,  3.2, 2.2, 1.4,  0.25],
+    [ 1.8,  1.5, 2.5, 1.6, -0.18],
+    [-2.1, -2.8, 2.3, 1.3,  0.40],
+    [ 1.3, -5.8, 3.0, 1.8, -0.12],
+    [-1.1, -8.5, 2.6, 1.5,  0.15]
+  ]) {
+    const puddle = new THREE.Mesh(new THREE.PlaneGeometry(sx, sz), puddleMat);
+    puddle.rotation.x = -Math.PI / 2;
+    puddle.rotation.z = rot;
+    puddle.position.set(px, 0.008, pz);
+    puddle.receiveShadow = true;
+    scene.add(puddle);
+  }
 
   // Hero house warm amber upstairs window PointLight + soft cinema bloom
   const windowLight = new THREE.PointLight(0xff8c2b, 40, 24, 1.5);
@@ -440,6 +542,36 @@ export async function createStage(width, height, sceneConfig) {
     if (characterMixer) {
       characterMixer.setTime(time);
     }
+
+    // M3.3 + M3.4: Subtle horror atmosphere (volumetric beam mist, flickering lights, drifting motes)
+    lampBeamMat.uniforms.uTime.value = time;
+    const lampFlicker =
+      0.94 +
+      0.06 * Math.sin(time * 7.3) * Math.sin(time * 19.1) -
+      0.16 * Math.exp(-Math.pow((time - 4.25) / 0.09, 2));
+    streetLamp.intensity = 46 * lampFlicker;
+    lampBeamMat.uniforms.uOpacity.value = 0.24 * lampFlicker;
+    lampHalo.material.opacity = 0.85 * lampFlicker;
+
+    const winFlicker =
+      0.95 +
+      0.05 * Math.sin(time * 5.2 + 0.7) -
+      0.24 * Math.exp(-Math.pow((time - 2.65) / 0.11, 2)) -
+      0.18 * Math.exp(-Math.pow((time - 6.85) / 0.08, 2));
+    windowLight.intensity = 40 * winFlicker;
+    windowBloom.material.opacity = 0.92 * winFlicker;
+
+    const mPos = moteGeo.attributes.position;
+    for (let i = 0; i < moteBase.length; i++) {
+      const b = moteBase[i];
+      mPos.setXYZ(
+        i,
+        b.x + Math.sin(time * 0.45 + b.phase) * 0.18,
+        b.y + Math.cos(time * 0.32 + b.phase) * 0.12,
+        b.z + Math.sin(time * 0.38 + b.phase * 1.3) * 0.14
+      );
+    }
+    mPos.needsUpdate = true;
 
     for (const m of mistLayers) {
       m.position.x = m.userData.baseX + Math.sin(time * m.userData.speed + m.userData.phase) * 0.65;
