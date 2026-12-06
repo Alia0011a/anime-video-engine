@@ -716,8 +716,27 @@ def push_action_to_nla(arm, action):
     arm.animation_data.action = None
 
 
+def smooth_action_fcurves(action):
+    """Force silky AUTO_CLAMPED Bezier interpolation on all keyframes for organic human motion."""
+    if not action:
+        return
+    # Blender 5.x layered actions or legacy fcurves
+    fcurves = getattr(action, "fcurves", None)
+    if fcurves:
+        for fc in fcurves:
+            for kp in fc.keyframe_points:
+                kp.interpolation = "BEZIER"
+                kp.handle_left_type = "AUTO_CLAMPED"
+                kp.handle_right_type = "AUTO_CLAMPED"
+
+
 def add_all_animations(arm):
-    """Create 4 production survival-horror animation clips and push each to NLA for GLB export."""
+    """
+    Create 4 natural, human-feeling survival-horror animation clips:
+    - Relaxes A-pose arms naturally down beside the torso (NO stiff 45-deg robot arms!)
+    - Uses staggered overlapping action (head leads -> neck -> chest -> shoulders -> arms follow)
+    - Adds subtle organic hip weight-shift & asynchronous breathing across every clip.
+    """
     scene = bpy.context.scene
     scene.render.fps = FPS
     bpy.context.view_layer.objects.active = arm
@@ -730,117 +749,176 @@ def add_all_animations(arm):
             b.rotation_euler = (0.0, 0.0, 0.0)
             b.location = (0.0, 0.0, 0.0)
 
-    def key_bones(bone_rot_dict, frame, loc_dict=None):
-        for bname, rot_deg in bone_rot_dict.items():
-            if bname in pb:
-                pb[bname].rotation_mode = "XYZ"
-                pb[bname].rotation_euler = Euler(tuple(math.radians(a) for a in rot_deg), "XYZ")
-                pb[bname].keyframe_insert(data_path="rotation_euler", frame=frame)
-        if loc_dict:
-            for bname, loc_v in loc_dict.items():
-                if bname in pb:
-                    pb[bname].location = Vector(loc_v)
-                    pb[bname].keyframe_insert(data_path="location", frame=frame)
+    def key_bone(bname, rot_deg, frame, loc_v=None):
+        if bname not in pb:
+            return
+        pb[bname].rotation_mode = "XYZ"
+        pb[bname].rotation_euler = Euler(tuple(math.radians(a) for a in rot_deg), "XYZ")
+        pb[bname].keyframe_insert(data_path="rotation_euler", frame=frame)
+        if loc_v is not None:
+            pb[bname].location = Vector(loc_v)
+            pb[bname].keyframe_insert(data_path="location", frame=frame)
 
     if not arm.animation_data:
         arm.animation_data_create()
 
-    # 1. IDLE (97 frames = 4.0s loop): Subtle alert breathing + micro stance shift
+    # Helper: sample dense organic curves (every 8 frames) with overlapping phase offsets!
+    # In our A-pose rig, bringing arms naturally down beside the body uses:
+    #   shoulder.L Z=-4 deg, upper_arm.L Z=-24 deg (inward/down), forearm.L X=-12 deg (natural elbow bend)
+    #   shoulder.R Z=+4 deg, upper_arm.R Z=+24 deg (inward/down), forearm.R X=-12 deg
+    frames_97 = list(range(1, 98, 6))
+    if frames_97[-1] != 97:
+        frames_97.append(97)
+
+    # ------------------------------------------------------------------
+    # 1. IDLE (97 frames = 4.0s seamless loop): Natural relaxed stance, slow breathing, subtle weight shift
+    # ------------------------------------------------------------------
     reset_all()
     act_idle = bpy.data.actions.new(name="Idle")
     arm.animation_data.action = act_idle
-    for fr, cx, hx, hyaw, arm_z in [
-        (1,   0.0,  0.0,  0.0,  0.0),
-        (25, -1.6, -0.6,  2.4,  0.8),
-        (49,  0.0,  0.3, -1.8,  0.0),
-        (73, -1.4, -0.4,  1.5,  0.7),
-        (97,  0.0,  0.0,  0.0,  0.0),
-    ]:
-        key_bones({
-            "chest": (cx, 0, 0),
-            "neck": (hx * 0.4, hyaw * 0.4, 0),
-            "head": (hx, hyaw, 0),
-            "upper_arm.L": (0, 0, arm_z),
-            "upper_arm.R": (0, 0, -arm_z),
-        }, fr)
+    for fr in frames_97:
+        t = (fr - 1) / 96.0 * 2.0 * math.pi  # 0 .. 2*pi exact loop
+        breath = math.sin(t)                 # 1 slow calm-tense breath per 4s
+        breath_lag = math.sin(t - 0.55)      # shoulders/arms lag behind chest!
+        sway = math.sin(t * 1.0 + 0.4)       # gentle organic weight shift
+        head_micro = math.sin(t + 1.1)
+
+        key_bone("pelvis", (0.5 * breath, 1.2 * sway, 0.8 * sway), fr, (0.005 * sway, 0.003 * breath, 0.0))
+        key_bone("spine",  (1.2 - 0.8 * breath, -0.8 * sway, -0.6 * sway), fr)
+        key_bone("chest",  (-1.8 * breath, -0.6 * sway, 0.0), fr)
+        key_bone("neck",   (0.8 * breath_lag, 1.5 * head_micro, 0.5 * sway), fr)
+        key_bone("head",   (-1.0 + 1.0 * breath_lag, 2.8 * head_micro, -0.6 * sway), fr)
+
+        # Relaxed arms hanging naturally close to sides (+Z lowers L arm, -Z lowers R arm!)
+        key_bone("shoulder.L",  (0.0, 0.0,  5.0 - 1.0 * breath_lag), fr)
+        key_bone("upper_arm.L", (3.0 + 1.5 * sway, 2.0,  26.0 - 1.2 * breath_lag), fr)
+        key_bone("forearm.L",   (-12.0 - 1.5 * breath_lag, 0.0, -3.0), fr)
+        key_bone("hand.L",      (2.0, 0.0, -2.0), fr)
+
+        key_bone("shoulder.R",  (0.0, 0.0, -5.0 + 1.0 * breath_lag), fr)
+        key_bone("upper_arm.R", (2.0 - 1.5 * sway, -2.0, -26.0 + 1.2 * breath_lag), fr)
+        key_bone("forearm.R",   (-10.0 - 1.5 * breath_lag, 0.0,  3.0), fr)
+        key_bone("hand.R",      (2.0, 0.0,  2.0), fr)
+
+        # Slight natural grounded leg counterbalance
+        key_bone("thigh.L", (-1.0, 0.0, 0.5), fr)
+        key_bone("shin.L",  (2.0, 0.0, 0.0), fr)
+        key_bone("thigh.R", (-1.5, 0.0, -0.5), fr)
+        key_bone("shin.R",  (2.5, 0.0, 0.0), fr)
+    smooth_action_fcurves(act_idle)
     push_action_to_nla(arm, act_idle)
 
-    # 2. LOOK AROUND (97 frames = 4.0s loop): Tense alert scan left -> center -> right -> center
+    # ------------------------------------------------------------------
+    # 2. LOOK AROUND (97 frames = 4.0s loop): Natural staggered head->neck->chest scan with relaxed arms
+    # ------------------------------------------------------------------
     reset_all()
     act_look = bpy.data.actions.new(name="LookAround")
     arm.animation_data.action = act_look
-    for fr, sp_y, ch_y, nk_y, hd_x, hd_y, arm_l_x, arm_r_x in [
-        (1,    0.0,   0.0,   0.0,  0.0,   0.0,  -4.0,  -4.0),
-        (22,   5.0,   8.0,  10.0, -3.0,  16.0,  -8.0,   2.0),
-        (36,   4.0,   7.0,   9.0, -2.0,  14.0,  -7.0,   1.0),
-        (52,   0.0,   0.0,   0.0,  1.0,   0.0,  -4.0,  -4.0),
-        (72,  -5.0,  -8.0, -10.0, -3.0, -16.0,   2.0,  -8.0),
-        (84,  -4.0,  -7.0,  -8.0, -2.0, -14.0,   1.0,  -7.0),
-        (97,   0.0,   0.0,   0.0,  0.0,   0.0,  -4.0,  -4.0),
-    ]:
-        key_bones({
-            "spine": (1.5, sp_y, 0),
-            "chest": (-1.0, ch_y, 0),
-            "neck": (0, nk_y, 0),
-            "head": (hd_x, hd_y, 0),
-            "upper_arm.L": (arm_l_x, 0, -4.0),
-            "forearm.L": (-14.0, 0, 0),
-            "upper_arm.R": (arm_r_x, 0, 4.0),
-            "forearm.R": (-14.0, 0, 0),
-        }, fr)
+    for fr in frames_97:
+        t = (fr - 1) / 96.0 * 2.0 * math.pi
+        # Organic asymmetric look curve (lingers slightly when glancing left/right)
+        look_head = math.sin(t) + 0.25 * math.sin(2.0 * t)
+        look_neck = math.sin(t - 0.28) + 0.20 * math.sin(2.0 * (t - 0.28))
+        look_chest = math.sin(t - 0.55)
+        breath = math.sin(t * 2.0)
+
+        key_bone("pelvis", (0.8, 2.2 * look_chest, 1.0 * look_chest), fr, (0.008 * look_chest, 0.003 * breath, 0.0))
+        key_bone("spine",  (1.5 - 0.6 * breath, 3.8 * look_chest, -0.8 * look_chest), fr)
+        key_bone("chest",  (-1.4 * breath, 5.5 * look_chest, 0.0), fr)
+        key_bone("neck",   (-1.0 + 0.8 * breath, 8.5 * look_neck, -1.2 * look_neck), fr)
+        key_bone("head",   (-2.5 + 1.8 * abs(look_head), 14.5 * look_head, -1.8 * look_head), fr)
+
+        # Relaxed arms with subtle defensive follow-through (lagging behind torso twist!)
+        key_bone("shoulder.L",  (0.0, 0.0,  4.5 - 1.2 * look_chest), fr)
+        key_bone("upper_arm.L", (4.0 - 4.5 * look_chest, 3.0,  25.5 - 1.5 * breath), fr)
+        key_bone("forearm.L",   (-14.0 - 3.0 * abs(look_chest), 0.0, -3.0), fr)
+        key_bone("hand.L",      (3.0, 0.0, -2.0), fr)
+
+        key_bone("shoulder.R",  (0.0, 0.0, -4.5 - 1.2 * look_chest), fr)
+        key_bone("upper_arm.R", (4.0 + 4.5 * look_chest, -3.0, -25.5 + 1.5 * breath), fr)
+        key_bone("forearm.R",   (-13.0 - 3.0 * abs(look_chest), 0.0,  3.0), fr)
+        key_bone("hand.R",      (3.0, 0.0,  2.0), fr)
+
+        key_bone("thigh.L", (-1.5, 0.0, 0.8), fr)
+        key_bone("shin.L",  (3.0, 0.0, 0.0), fr)
+        key_bone("thigh.R", (-1.5, 0.0, -0.8), fr)
+        key_bone("shin.R",  (3.0, 0.0, 0.0), fr)
+    smooth_action_fcurves(act_look)
     push_action_to_nla(arm, act_look)
 
-    # 3. FLASHLIGHT HOLD (97 frames = 4.0s loop): Right arm raised holding & scanning flashlight
+    # ------------------------------------------------------------------
+    # 3. FLASHLIGHT HOLD (97 frames = 4.0s loop): Natural steady guarded stance + gentle organic beam scan
+    # ------------------------------------------------------------------
     reset_all()
     act_flash = bpy.data.actions.new(name="FlashlightHold")
     arm.animation_data.action = act_flash
-    for fr, scan_y, pitch_x, ch_y, arm_l_x in [
-        (1,    0.0,  0.0,  0.0, -12.0),
-        (25,  10.0, -2.5,  5.0, -15.0),
-        (49,   0.0,  1.5,  0.0, -12.0),
-        (73, -10.0, -2.0, -5.0, -10.0),
-        (97,   0.0,  0.0,  0.0, -12.0),
-    ]:
-        key_bones({
-            "spine": (2.0, ch_y * 0.5, 0),
-            "chest": (-1.5, ch_y, 0),
-            "neck": (0, scan_y * 0.35, 0),
-            "head": (pitch_x, scan_y * 0.65, 0),
-            # Right arm raised forward & elbow bent holding flashlight beam ahead
-            "shoulder.R": (0, 0, 6.0),
-            "upper_arm.R": (-42.0 + pitch_x, scan_y * 0.35, 22.0),
-            "forearm.R": (-46.0, 0, -6.0),
-            "hand.R": (6.0, 0, 0),
-            # Left arm slightly guarded
-            "upper_arm.L": (arm_l_x, 0, -8.0),
-            "forearm.L": (-22.0, 0, 0),
-        }, fr)
+    for fr in frames_97:
+        t = (fr - 1) / 96.0 * 2.0 * math.pi
+        scan = math.sin(t)
+        scan_lag = math.sin(t - 0.35)
+        breath = math.sin(t * 2.0 + 0.5)
+
+        key_bone("pelvis", (1.0, 2.5 + 1.5 * scan_lag, 0.8 * scan_lag), fr, (0.005 * scan_lag, 0.003 * breath, 0.0))
+        key_bone("spine",  (2.2 - 0.6 * breath, 3.0 + 2.5 * scan_lag, -0.6 * scan_lag), fr)
+        key_bone("chest",  (-1.5 * breath, 4.0 + 3.5 * scan_lag, 0.0), fr)
+        key_bone("neck",   (-0.8, 4.5 * scan, -0.8 * scan), fr)
+        key_bone("head",   (-2.0 + 1.2 * breath, 7.5 * scan, -1.2 * scan), fr)
+
+        # Right arm naturally raised holding flashlight forward
+        key_bone("shoulder.R",  (-2.0, 0.0, -4.0 + 1.0 * breath), fr)
+        key_bone("upper_arm.R", (-32.0 + 2.5 * breath, -6.0 + 5.0 * scan, -22.0), fr)
+        key_bone("forearm.R",   (-52.0 - 2.0 * breath, 4.0 * scan,  6.0), fr)
+        key_bone("hand.R",      (8.0, 2.0 * scan, 4.0), fr)
+
+        # Left arm relaxed naturally down beside torso
+        key_bone("shoulder.L",  (0.0, 0.0,  5.0 - 1.0 * breath), fr)
+        key_bone("upper_arm.L", (2.0 - 2.0 * scan_lag, 3.0,  25.5 - 1.2 * breath), fr)
+        key_bone("forearm.L",   (-15.0 - 2.0 * breath, 0.0, -3.0), fr)
+        key_bone("hand.L",      (3.0, 0.0, -2.0), fr)
+
+        key_bone("thigh.L", (-2.0, 0.0, 1.0), fr)
+        key_bone("shin.L",  (4.0, 0.0, 0.0), fr)
+        key_bone("thigh.R", (-1.5, 0.0, -1.0), fr)
+        key_bone("shin.R",  (3.0, 0.0, 0.0), fr)
+    smooth_action_fcurves(act_flash)
     push_action_to_nla(arm, act_flash)
 
-    # 4. WALK (49 frames = 2.0s loop): Cautious survival-horror walk stride
+    # ------------------------------------------------------------------
+    # 4. WALK (49 frames = 2.0s seamless loop): Smooth cautious survival-horror walk cycle
+    # ------------------------------------------------------------------
     reset_all()
     act_walk = bpy.data.actions.new(name="Walk")
     arm.animation_data.action = act_walk
-    for fr, th_l, sh_l, th_r, sh_r, ua_l, fa_l, ua_r, fa_r, sp_y, bob_z in [
-        (1,  -20.0,  10.0,  18.0,  22.0,  14.0, -16.0, -18.0, -24.0, -6.0,  0.000),
-        (13,  -4.0,  26.0,   4.0,   8.0,   2.0, -12.0,  -4.0, -14.0,  0.0,  0.018),
-        (25,  18.0,  22.0, -20.0,  10.0, -18.0, -24.0,  14.0, -16.0,  6.0,  0.000),
-        (37,   4.0,   8.0,  -4.0,  26.0,  -4.0, -14.0,   2.0, -12.0,  0.0,  0.018),
-        (49, -20.0,  10.0,  18.0,  22.0,  14.0, -16.0, -18.0, -24.0, -6.0,  0.000),
-    ]:
-        key_bones({
-            "pelvis": (0, sp_y * 0.5, 0),
-            "spine": (3.0, -sp_y * 0.6, 0),
-            "chest": (0, -sp_y * 0.5, 0),
-            "thigh.L": (th_l, 0, 0),
-            "shin.L": (sh_l, 0, 0),
-            "thigh.R": (th_r, 0, 0),
-            "shin.R": (sh_r, 0, 0),
-            "upper_arm.L": (ua_l, 0, -6.0),
-            "forearm.L": (fa_l, 0, 0),
-            "upper_arm.R": (ua_r, 0, 6.0),
-            "forearm.R": (fa_r, 0, 0),
-        }, fr, loc_dict={"pelvis": (0.0, bob_z, 0.0)})
+    frames_49 = list(range(1, 50, 4))
+    if frames_49[-1] != 49:
+        frames_49.append(49)
+    for fr in frames_49:
+        t = (fr - 1) / 48.0 * 2.0 * math.pi
+        stride = math.sin(t)
+        stride_c = math.cos(t)
+        bob = abs(math.sin(t))
+
+        key_bone("pelvis", (1.5, 4.5 * stride, 2.2 * stride), fr, (0.014 * stride, 0.022 * bob, 0.0))
+        key_bone("spine",  (2.5, -3.5 * stride, -1.5 * stride), fr)
+        key_bone("chest",  (-1.0, -4.0 * stride, -1.0 * stride), fr)
+        key_bone("neck",   (0.0, 2.0 * stride, 0.0), fr)
+        key_bone("head",   (-1.5, 2.5 * stride, 0.0), fr)
+
+        # Smooth natural leg swing with knee flexion lag
+        key_bone("thigh.L", (-18.0 * stride - 2.0, 0.0, 0.5), fr)
+        key_bone("shin.L",  (max(0.0, 22.0 * stride_c + 12.0), 0.0, 0.0), fr)
+        key_bone("thigh.R", ( 18.0 * stride - 2.0, 0.0, -0.5), fr)
+        key_bone("shin.R",  (max(0.0, -22.0 * stride_c + 12.0), 0.0, 0.0), fr)
+
+        # Relaxed arms swinging naturally opposite to legs
+        key_bone("shoulder.L",  (0.0, 0.0,  4.5), fr)
+        key_bone("upper_arm.L", ( 15.0 * stride + 2.0, 2.0,  25.0), fr)
+        key_bone("forearm.L",   (-16.0 - 8.0 * max(0.0, -stride), 0.0, -3.0), fr)
+
+        key_bone("shoulder.R",  (0.0, 0.0, -4.5), fr)
+        key_bone("upper_arm.R", (-15.0 * stride + 2.0, -2.0, -25.0), fr)
+        key_bone("forearm.R",   (-16.0 - 8.0 * max(0.0,  stride), 0.0,  3.0), fr)
+    smooth_action_fcurves(act_walk)
     push_action_to_nla(arm, act_walk)
 
     reset_all()

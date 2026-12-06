@@ -568,10 +568,10 @@ export async function createStage(width, height, sceneConfig) {
       const targetAnim = shot.animation || 'Idle';
       const prevAnim =
         shotIndex > 0 ? (CAMERA_CONFIG.shots[shotIndex - 1].animation || 'Idle') : targetAnim;
-      const blendDuration = 0.45;
+      const blendDuration = 0.85;
       const localElapsed = time - shot.start;
       const useBlend = shotIndex > 0 && prevAnim !== targetAnim && localElapsed < blendDuration;
-      const wTarget = useBlend ? smoothStep(clamp(localElapsed / blendDuration)) : 1.0;
+      const wTarget = useBlend ? easeInOut(clamp(localElapsed / blendDuration)) : 1.0;
       const wPrev = useBlend ? 1.0 - wTarget : 0.0;
 
       for (const [name, action] of Object.entries(characterActions)) {
