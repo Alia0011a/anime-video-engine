@@ -1,0 +1,7 @@
+node_modules/
+output/
+frames/
+*.mp4
+*.log
+*.blend1
+.DS_Store
