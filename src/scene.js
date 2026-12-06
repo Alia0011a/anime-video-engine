@@ -31,16 +31,27 @@ async function loadProtagonist(loader) {
   }
 
   let mixer = null;
+  const actions = {};
   if (gltf.animations && gltf.animations.length > 0) {
     mixer = new THREE.AnimationMixer(root);
-    const idleClip =
-      gltf.animations.find((clip) => clip.name.toLowerCase().includes('idle')) ||
-      gltf.animations[0];
-    const action = mixer.clipAction(idleClip);
-    action.play();
+    for (const clip of gltf.animations) {
+      const action = mixer.clipAction(clip);
+      action.play();
+      action.setEffectiveWeight(0);
+      actions[clip.name] = action;
+    }
+    const defaultAction =
+      actions.Idle ||
+      Object.values(actions)[0];
+    if (defaultAction) defaultAction.setEffectiveWeight(1);
   }
 
-  return { root, mixer };
+  const rightHandBone =
+    root.getObjectByName('hand.R') ||
+    root.getObjectByName('handR') ||
+    null;
+
+  return { root, mixer, actions, rightHandBone };
 }
 
 export async function createStage(width, height, sceneConfig) {
@@ -309,9 +320,23 @@ export async function createStage(width, height, sceneConfig) {
     mistLayers.push(m);
   }
 
-  // M4: Load rigged 3D anime protagonist (.glb)
-  const { root: character, mixer: characterMixer } = await loadProtagonist(loader);
+  // M4 + M5: Load rigged 3D anime protagonist (.glb) with multi-clip animations
+  const {
+    root: character,
+    mixer: characterMixer,
+    actions: characterActions,
+    rightHandBone
+  } = await loadProtagonist(loader);
   scene.add(character);
+
+  // Focused handheld flashlight beam (activated smoothly during FlashlightHold shots)
+  const handFlashlight = new THREE.SpotLight(0xdbeaff, 0, 18, Math.PI * 0.22, 0.65, 1.4);
+  handFlashlight.position.set(-0.35, 1.15, 0.35);
+  handFlashlight.target.position.set(-0.2, 0.9, 5.0);
+  scene.add(handFlashlight);
+  scene.add(handFlashlight.target);
+
+  const handWorldPos = new THREE.Vector3();
 
   const blob = new THREE.Mesh(
     new THREE.CircleGeometry(0.5, 24),
@@ -540,7 +565,51 @@ export async function createStage(width, height, sceneConfig) {
     }
 
     if (characterMixer) {
+      const targetAnim = shot.animation || 'Idle';
+      const prevAnim =
+        shotIndex > 0 ? (CAMERA_CONFIG.shots[shotIndex - 1].animation || 'Idle') : targetAnim;
+      const blendDuration = 0.45;
+      const localElapsed = time - shot.start;
+      const useBlend = shotIndex > 0 && prevAnim !== targetAnim && localElapsed < blendDuration;
+      const wTarget = useBlend ? smoothStep(clamp(localElapsed / blendDuration)) : 1.0;
+      const wPrev = useBlend ? 1.0 - wTarget : 0.0;
+
+      for (const [name, action] of Object.entries(characterActions)) {
+        if (name === targetAnim) {
+          action.setEffectiveWeight(wTarget);
+        } else if (useBlend && name === prevAnim) {
+          action.setEffectiveWeight(wPrev);
+        } else {
+          action.setEffectiveWeight(0);
+        }
+      }
+      // Fallback if requested clip name is absent
+      if (!characterActions[targetAnim] && characterActions.Idle) {
+        characterActions.Idle.setEffectiveWeight(1);
+      }
+
       characterMixer.setTime(time);
+
+      // Sync handheld flashlight beam to right hand bone during FlashlightHold shots
+      const flashWeight = characterActions.FlashlightHold
+        ? characterActions.FlashlightHold.getEffectiveWeight()
+        : 0;
+      if (flashWeight > 0.01) {
+        character.updateMatrixWorld(true);
+        if (rightHandBone) {
+          rightHandBone.getWorldPosition(handWorldPos);
+          handFlashlight.position.copy(handWorldPos).add(new THREE.Vector3(0, 0.02, 0.08));
+        }
+        const scanX = Math.sin(time * 1.57) * 0.9;
+        handFlashlight.target.position.set(
+          handFlashlight.position.x + scanX,
+          handFlashlight.position.y - 0.12,
+          handFlashlight.position.z + 5.5
+        );
+        handFlashlight.intensity = 28 * flashWeight;
+      } else {
+        handFlashlight.intensity = 0;
+      }
     }
 
     // M3.3 + M3.4: Subtle horror atmosphere (volumetric beam mist, flickering lights, drifting motes)

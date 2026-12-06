@@ -702,48 +702,152 @@ def assign_clean_anatomical_weights(char_obj, head_detail_vert_start, arm):
 
 
 # ---------------------------------------------------------------------------
-# 5. LOOPING IDLE ANIMATION (24 FPS, Frames 1–97, CYCLES)
+# 5. MULTI-CLIP ANIMATIONS VIA NLA TRACKS (Idle, Walk, LookAround, FlashlightHold)
 # ---------------------------------------------------------------------------
-def add_idle_animation(arm):
+def push_action_to_nla(arm, action):
+    """Push a Blender Action onto its own NLA track so glTF exports all named clips."""
+    if not arm.animation_data:
+        arm.animation_data_create()
+    track = arm.animation_data.nla_tracks.new()
+    track.name = action.name
+    start = int(action.frame_range[0])
+    strip = track.strips.new(action.name, start, action)
+    strip.name = action.name
+    arm.animation_data.action = None
+
+
+def add_all_animations(arm):
+    """Create 4 production survival-horror animation clips and push each to NLA for GLB export."""
     scene = bpy.context.scene
     scene.render.fps = FPS
-    scene.frame_start = 1
-    scene.frame_end = IDLE_END
-
     bpy.context.view_layer.objects.active = arm
     bpy.ops.object.mode_set(mode="POSE")
+    pb = arm.pose.bones
+
+    def reset_all():
+        for b in pb:
+            b.rotation_mode = "XYZ"
+            b.rotation_euler = (0.0, 0.0, 0.0)
+            b.location = (0.0, 0.0, 0.0)
+
+    def key_bones(bone_rot_dict, frame, loc_dict=None):
+        for bname, rot_deg in bone_rot_dict.items():
+            if bname in pb:
+                pb[bname].rotation_mode = "XYZ"
+                pb[bname].rotation_euler = Euler(tuple(math.radians(a) for a in rot_deg), "XYZ")
+                pb[bname].keyframe_insert(data_path="rotation_euler", frame=frame)
+        if loc_dict:
+            for bname, loc_v in loc_dict.items():
+                if bname in pb:
+                    pb[bname].location = Vector(loc_v)
+                    pb[bname].keyframe_insert(data_path="location", frame=frame)
 
     if not arm.animation_data:
         arm.animation_data_create()
-    action = bpy.data.actions.new(name="Idle")
-    arm.animation_data.action = action
 
-    pb = arm.pose.bones
-    for bname in ("chest", "neck", "head", "upper_arm.L", "upper_arm.R"):
-        if bname in pb:
-            pb[bname].rotation_mode = "XYZ"
+    # 1. IDLE (97 frames = 4.0s loop): Subtle alert breathing + micro stance shift
+    reset_all()
+    act_idle = bpy.data.actions.new(name="Idle")
+    arm.animation_data.action = act_idle
+    for fr, cx, hx, hyaw, arm_z in [
+        (1,   0.0,  0.0,  0.0,  0.0),
+        (25, -1.6, -0.6,  2.4,  0.8),
+        (49,  0.0,  0.3, -1.8,  0.0),
+        (73, -1.4, -0.4,  1.5,  0.7),
+        (97,  0.0,  0.0,  0.0,  0.0),
+    ]:
+        key_bones({
+            "chest": (cx, 0, 0),
+            "neck": (hx * 0.4, hyaw * 0.4, 0),
+            "head": (hx, hyaw, 0),
+            "upper_arm.L": (0, 0, arm_z),
+            "upper_arm.R": (0, 0, -arm_z),
+        }, fr)
+    push_action_to_nla(arm, act_idle)
 
-    # Subtle cinematic horror breathing + slight alert head scan (local Y = yaw on vertical bones)
-    keyframes = [
-        (1,   0.000,  0.000,  0.000,  0.000),
-        (25, -0.022, -0.008,  0.038,  0.012),
-        (49,  0.000,  0.004, -0.030,  0.000),
-        (73, -0.020, -0.006,  0.022,  0.010),
-        (97,  0.000,  0.000,  0.000,  0.000),
-    ]
-    for frame, cx, hx, hyaw, arm_z in keyframes:
-        pb["chest"].rotation_euler = Euler((cx, 0.0, 0.0), "XYZ")
-        pb["chest"].keyframe_insert(data_path="rotation_euler", frame=frame)
-        pb["neck"].rotation_euler = Euler((hx * 0.4, hyaw * 0.4, 0.0), "XYZ")
-        pb["neck"].keyframe_insert(data_path="rotation_euler", frame=frame)
-        pb["head"].rotation_euler = Euler((hx, hyaw, 0.0), "XYZ")
-        pb["head"].keyframe_insert(data_path="rotation_euler", frame=frame)
-        pb["upper_arm.L"].rotation_euler = Euler((0.0, 0.0, arm_z), "XYZ")
-        pb["upper_arm.L"].keyframe_insert(data_path="rotation_euler", frame=frame)
-        pb["upper_arm.R"].rotation_euler = Euler((0.0, 0.0, -arm_z), "XYZ")
-        pb["upper_arm.R"].keyframe_insert(data_path="rotation_euler", frame=frame)
+    # 2. LOOK AROUND (97 frames = 4.0s loop): Tense alert scan left -> center -> right -> center
+    reset_all()
+    act_look = bpy.data.actions.new(name="LookAround")
+    arm.animation_data.action = act_look
+    for fr, sp_y, ch_y, nk_y, hd_x, hd_y, arm_l_x, arm_r_x in [
+        (1,    0.0,   0.0,   0.0,  0.0,   0.0,  -4.0,  -4.0),
+        (22,   5.0,   8.0,  10.0, -3.0,  16.0,  -8.0,   2.0),
+        (36,   4.0,   7.0,   9.0, -2.0,  14.0,  -7.0,   1.0),
+        (52,   0.0,   0.0,   0.0,  1.0,   0.0,  -4.0,  -4.0),
+        (72,  -5.0,  -8.0, -10.0, -3.0, -16.0,   2.0,  -8.0),
+        (84,  -4.0,  -7.0,  -8.0, -2.0, -14.0,   1.0,  -7.0),
+        (97,   0.0,   0.0,   0.0,  0.0,   0.0,  -4.0,  -4.0),
+    ]:
+        key_bones({
+            "spine": (1.5, sp_y, 0),
+            "chest": (-1.0, ch_y, 0),
+            "neck": (0, nk_y, 0),
+            "head": (hd_x, hd_y, 0),
+            "upper_arm.L": (arm_l_x, 0, -4.0),
+            "forearm.L": (-14.0, 0, 0),
+            "upper_arm.R": (arm_r_x, 0, 4.0),
+            "forearm.R": (-14.0, 0, 0),
+        }, fr)
+    push_action_to_nla(arm, act_look)
 
+    # 3. FLASHLIGHT HOLD (97 frames = 4.0s loop): Right arm raised holding & scanning flashlight
+    reset_all()
+    act_flash = bpy.data.actions.new(name="FlashlightHold")
+    arm.animation_data.action = act_flash
+    for fr, scan_y, pitch_x, ch_y, arm_l_x in [
+        (1,    0.0,  0.0,  0.0, -12.0),
+        (25,  10.0, -2.5,  5.0, -15.0),
+        (49,   0.0,  1.5,  0.0, -12.0),
+        (73, -10.0, -2.0, -5.0, -10.0),
+        (97,   0.0,  0.0,  0.0, -12.0),
+    ]:
+        key_bones({
+            "spine": (2.0, ch_y * 0.5, 0),
+            "chest": (-1.5, ch_y, 0),
+            "neck": (0, scan_y * 0.35, 0),
+            "head": (pitch_x, scan_y * 0.65, 0),
+            # Right arm raised forward & elbow bent holding flashlight beam ahead
+            "shoulder.R": (0, 0, 6.0),
+            "upper_arm.R": (-42.0 + pitch_x, scan_y * 0.35, 22.0),
+            "forearm.R": (-46.0, 0, -6.0),
+            "hand.R": (6.0, 0, 0),
+            # Left arm slightly guarded
+            "upper_arm.L": (arm_l_x, 0, -8.0),
+            "forearm.L": (-22.0, 0, 0),
+        }, fr)
+    push_action_to_nla(arm, act_flash)
+
+    # 4. WALK (49 frames = 2.0s loop): Cautious survival-horror walk stride
+    reset_all()
+    act_walk = bpy.data.actions.new(name="Walk")
+    arm.animation_data.action = act_walk
+    for fr, th_l, sh_l, th_r, sh_r, ua_l, fa_l, ua_r, fa_r, sp_y, bob_z in [
+        (1,  -20.0,  10.0,  18.0,  22.0,  14.0, -16.0, -18.0, -24.0, -6.0,  0.000),
+        (13,  -4.0,  26.0,   4.0,   8.0,   2.0, -12.0,  -4.0, -14.0,  0.0,  0.018),
+        (25,  18.0,  22.0, -20.0,  10.0, -18.0, -24.0,  14.0, -16.0,  6.0,  0.000),
+        (37,   4.0,   8.0,  -4.0,  26.0,  -4.0, -14.0,   2.0, -12.0,  0.0,  0.018),
+        (49, -20.0,  10.0,  18.0,  22.0,  14.0, -16.0, -18.0, -24.0, -6.0,  0.000),
+    ]:
+        key_bones({
+            "pelvis": (0, sp_y * 0.5, 0),
+            "spine": (3.0, -sp_y * 0.6, 0),
+            "chest": (0, -sp_y * 0.5, 0),
+            "thigh.L": (th_l, 0, 0),
+            "shin.L": (sh_l, 0, 0),
+            "thigh.R": (th_r, 0, 0),
+            "shin.R": (sh_r, 0, 0),
+            "upper_arm.L": (ua_l, 0, -6.0),
+            "forearm.L": (fa_l, 0, 0),
+            "upper_arm.R": (ua_r, 0, 6.0),
+            "forearm.R": (fa_r, 0, 0),
+        }, fr, loc_dict={"pelvis": (0.0, bob_z, 0.0)})
+    push_action_to_nla(arm, act_walk)
+
+    reset_all()
     bpy.ops.object.mode_set(mode="OBJECT")
+    scene.frame_start = 1
+    scene.frame_end = IDLE_END
+    scene.frame_set(1)
 
 
 # ---------------------------------------------------------------------------
@@ -1016,16 +1120,17 @@ def main():
         arm_mod = char_obj.modifiers.new("Armature", "ARMATURE")
         arm_mod.object = arm
 
-        # Add looping Idle animation
-        add_idle_animation(arm)
+        # Add all 4 production animation clips (Idle, LookAround, FlashlightHold, Walk) via NLA
+        add_all_animations(arm)
 
         # Verify final height & floor contact
         zs = [v.co.z for v in char_obj.data.vertices]
         print(f"PROTAGONIST_UPGRADED: verts={len(char_obj.data.vertices)} "
               f"tris={sum(len(p.vertices)-2 for p in char_obj.data.polygons)} "
-              f"bones={len(arm.data.bones)} height={max(zs)-min(zs):.4f}m min_z={min(zs):.4f}m")
+              f"bones={len(arm.data.bones)} clips={[t.name for t in arm.animation_data.nla_tracks]} "
+              f"height={max(zs)-min(zs):.4f}m min_z={min(zs):.4f}m")
 
-        # Export production GLB (+Y Up for Three.js, max 4 bone influences)
+        # Export production GLB (+Y Up for Three.js, max 4 bone influences, all NLA clips)
         os.makedirs(os.path.dirname(OUT_GLB), exist_ok=True)
         bpy.ops.object.select_all(action="DESELECT")
         arm.select_set(True)
@@ -1039,7 +1144,7 @@ def main():
             export_skins=True,
             export_all_influences=False,
             export_animations=True,
-            export_frame_range=True,
+            export_animation_mode="NLA_TRACKS",
             export_frame_step=1,
             export_force_sampling=True,
             export_materials="EXPORT",
