@@ -5,122 +5,42 @@ const clamp = (x) => Math.min(1, Math.max(0, x));
 const ease = (x) => x * x * x * (x * (x * 6 - 15) + 10);
 const lerp = THREE.MathUtils.lerp;
 
-function createMannequin() {
-  const root = new THREE.Group();
-  root.name = 'camera-test-character';
+async function loadProtagonist(loader) {
+  const gltf = await loader.loadAsync('/assets/characters/main-protagonist.glb');
+  const root = gltf.scene;
+  root.name = 'main-protagonist';
   root.position.set(0, 0, 0);
   root.rotation.set(0, 0, 0);
 
-  const hoodie = new THREE.MeshStandardMaterial({ color: 0x454b55, roughness: 0.88 });
-  const pants = new THREE.MeshStandardMaterial({ color: 0x20242b, roughness: 0.92 });
-  const skin = new THREE.MeshStandardMaterial({ color: 0xc58f75, roughness: 0.9 });
-  const hair = new THREE.MeshStandardMaterial({ color: 0x17191f, roughness: 0.82 });
-  const shoes = new THREE.MeshStandardMaterial({ color: 0x111318, roughness: 0.95 });
-  const eyeMat = new THREE.MeshStandardMaterial({ color: 0x17151a, roughness: 0.6 });
-
-  function part(geometry, material, position, scale = null) {
-    const mesh = new THREE.Mesh(geometry, material);
-    mesh.position.set(...position);
-    if (scale) mesh.scale.set(...scale);
-    mesh.castShadow = true;
-    mesh.receiveShadow = true;
-    root.add(mesh);
-    return mesh;
-  }
-
-  function limb(a, b, radius, material, radiusB = radius) {
-    const start = new THREE.Vector3(...a);
-    const end = new THREE.Vector3(...b);
-    const direction = new THREE.Vector3().subVectors(end, start);
-    const length = direction.length();
-    const mesh = new THREE.Mesh(
-      new THREE.CylinderGeometry(radiusB, radius, length, 12, 1),
-      material
-    );
-    mesh.position.copy(start).add(end).multiplyScalar(0.5);
-    mesh.quaternion.setFromUnitVectors(
-      new THREE.Vector3(0, 1, 0),
-      direction.normalize()
-    );
-    mesh.castShadow = true;
-    mesh.receiveShadow = true;
-    root.add(mesh);
-
-    for (const p of [start, end]) {
-      const joint = new THREE.Mesh(
-        new THREE.SphereGeometry(radius, 12, 10),
-        material
-      );
-      joint.position.copy(p);
-      joint.castShadow = true;
-      joint.receiveShadow = true;
-      root.add(joint);
+  root.traverse((child) => {
+    if (child.isMesh) {
+      child.castShadow = true;
+      child.receiveShadow = true;
+      // Prevent skinned mesh frustum-culling artifacts in tight close-up & orbit shots
+      if (child.isSkinnedMesh) {
+        child.frustumCulled = false;
+      }
     }
-    return mesh;
+  });
+
+  // Ground-contact safety check: ensure soles rest cleanly at Y = 0
+  root.updateMatrixWorld(true);
+  const box = new THREE.Box3().setFromObject(root);
+  if (Number.isFinite(box.min.y) && Math.abs(box.min.y) > 0.002) {
+    root.position.y -= box.min.y;
   }
 
-  // Shoes and legs. Character faces +Z and stays fixed.
-  part(new THREE.BoxGeometry(0.34, 0.16, 0.52), shoes, [-0.19, 0.09, 0.12]);
-  part(new THREE.BoxGeometry(0.34, 0.16, 0.52), shoes, [0.19, 0.09, 0.12]);
+  let mixer = null;
+  if (gltf.animations && gltf.animations.length > 0) {
+    mixer = new THREE.AnimationMixer(root);
+    const idleClip =
+      gltf.animations.find((clip) => clip.name.toLowerCase().includes('idle')) ||
+      gltf.animations[0];
+    const action = mixer.clipAction(idleClip);
+    action.play();
+  }
 
-  limb([-0.19, 0.18, 0], [-0.19, 0.88, 0], 0.105, pants, 0.12);
-  limb([0.19, 0.18, 0], [0.19, 0.88, 0], 0.105, pants, 0.12);
-
-  // Hoodie torso, neck and head.
-  part(
-    new THREE.CapsuleGeometry(0.29, 0.48, 6, 12),
-    hoodie,
-    [0, 1.25, 0],
-    [1, 1, 0.72]
-  );
-
-  part(new THREE.CylinderGeometry(0.085, 0.09, 0.16, 12), skin, [0, 1.68, 0]);
-
-  part(
-    new THREE.SphereGeometry(0.235, 20, 16),
-    skin,
-    [0, 1.94, 0.015],
-    [0.88, 1.08, 0.86]
-  );
-
-  // Three-dimensional hair.
-  part(
-    new THREE.SphereGeometry(0.245, 20, 14, 0, Math.PI * 2, 0, Math.PI * 0.58),
-    hair,
-    [0, 2.015, -0.012],
-    [1.04, 0.92, 0.98]
-  );
-
-  part(
-    new THREE.SphereGeometry(0.16, 16, 10),
-    hair,
-    [-0.12, 2.105, 0.11],
-    [1.0, 0.42, 0.75]
-  );
-
-  // Eyes on the front (+Z).
-  part(
-    new THREE.SphereGeometry(0.025, 10, 8),
-    eyeMat,
-    [-0.075, 1.965, 0.207],
-    [1, 1, 0.5]
-  );
-
-  part(
-    new THREE.SphereGeometry(0.025, 10, 8),
-    eyeMat,
-    [0.075, 1.965, 0.207],
-    [1, 1, 0.5]
-  );
-
-  // Arms and hands.
-  limb([-0.27, 1.48, 0], [-0.43, 1.02, 0.035], 0.095, hoodie, 0.075);
-  limb([0.27, 1.48, 0], [0.43, 1.02, 0.035], 0.095, hoodie, 0.075);
-
-  part(new THREE.SphereGeometry(0.075, 12, 10), skin, [-0.43, 0.94, 0.045]);
-  part(new THREE.SphereGeometry(0.075, 12, 10), skin, [0.43, 0.94, 0.045]);
-
-  return root;
+  return { root, mixer };
 }
 
 export async function createStage(width, height, sceneConfig) {
@@ -287,8 +207,8 @@ export async function createStage(width, height, sceneConfig) {
     mistLayers.push(m);
   }
 
-  // Temporary solid 3D mannequin for camera testing.
-  const character = createMannequin();
+  // M4: Load rigged 3D anime protagonist (.glb)
+  const { root: character, mixer: characterMixer } = await loadProtagonist(loader);
   scene.add(character);
 
   const blob = new THREE.Mesh(
@@ -515,6 +435,10 @@ export async function createStage(width, height, sceneConfig) {
       camera.position.y +=
         Math.cos(time * frequency * 1.37) *
         strength * 0.65;
+    }
+
+    if (characterMixer) {
+      characterMixer.setTime(time);
     }
 
     for (const m of mistLayers) {
