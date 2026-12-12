@@ -300,7 +300,10 @@ scene.add(characterFill);
   characterKey.target.position.set(0, 1.3, 0);
   scene.add(characterKey);
   scene.add(characterKey.target);
-
+// Soft front fill light for clearer face and hoodie details
+const characterFill = new THREE.PointLight(0x9bbcff, 3.5, 8, 2);
+characterFill.position.set(1.8, 2.1, 2.8);
+scene.add(characterFill);
   // Low-lying volumetric ground mist layers drifting over wet asphalt
   const mistTex = makeRadialTex('rgba(130,170,215,0.22)', 'rgba(85,125,175,0.09)');
   const mistLayers = [];
