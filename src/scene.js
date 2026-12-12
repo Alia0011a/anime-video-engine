@@ -292,10 +292,6 @@ export async function createStage(width, height, sceneConfig) {
   scene.add(windowBloom);
 
   // Moody protagonist key/rim fill so character reads clearly in close-up & 180-deg orbit
-  // Soft front fill light for clearer face and hoodie details
-const characterFill = new THREE.PointLight(0x9bbcff, 3.5, 8, 2);
-characterFill.position.set(1.8, 2.1, 2.8);
-scene.add(characterFill);
   characterKey.position.set(-2.2, 3.4, 3.6);
   characterKey.target.position.set(0, 1.3, 0);
   scene.add(characterKey);
