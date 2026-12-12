@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { createCinematicCamera } from './camera.js';
 const clamp = (x) => Math.min(1, Math.max(0, x));
 const ease = (x) => x * x * x * (x * (x * 6 - 15) + 10);
