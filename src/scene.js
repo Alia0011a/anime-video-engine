@@ -645,8 +645,7 @@ export async function createStage(width, height, sceneConfig) {
       m.position.x = m.userData.baseX + Math.sin(time * m.userData.speed + m.userData.phase) * 0.65;
     }
 
-    camera.updateProjectionMatrix();
-    camera.lookAt(target);
+    cameraRig.update(time);
   }
 
 
