@@ -1,11 +1,12 @@
+
 {
   "name": "anime-video-engine",
-  "version": "0.0.2",
+  "version": "0.1.0",
   "private": true,
-  "description": "2.5D anime video engine (2D characters + 3D environments) for vertical Shorts",
+  "description": "Stylized 3D anime game-animation engine for cinematic vertical videos",
   "type": "module",
   "scripts": {
-    "check": "node -e \"console.log('node', process.version, 'ok')\"",
+    "check": "node scripts/check.mjs",
     "render:draft": "node scripts/render.mjs draft",
     "render:final": "node scripts/render.mjs final"
   },
