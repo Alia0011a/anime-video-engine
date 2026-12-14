@@ -354,7 +354,14 @@ scene.add(characterFill);
   scene.add(blob);
 
 
-  const target = new THREE.Vector3(0, 1.05, 0);
+  const CAMERA_CONFIG = sceneConfig;
+  const cameraRig = createCinematicCamera(camera, CAMERA_CONFIG);
+
+  function update(t) {
+    const time = THREE.MathUtils.clamp(t, 0, CAMERA_CONFIG.duration);
+    const { shot, shotIndex, progress } = cameraRig.update(time);
+
+    if (characterMixer) {
 const CAMERA_CONFIG = sceneConfig;
 const cameraRig = createCinematicCamera(camera, CAMERA_CONFIG);
 
