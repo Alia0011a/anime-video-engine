@@ -2,13 +2,83 @@
 import * as THREE from 'three';
 
 const clamp = (v) => Math.max(0, Math.min(1, v));
-
 const lerp = THREE.MathUtils.lerp;
 
 const easeInOut = (t) =>
   t < 0.5
     ? 4 * t * t * t
     : 1 - Math.pow(-2 * t + 2, 3) / 2;
+
+// Reusable camera framing presets.
+// Angles are in radians. Angle 0 means front view.
+export const CAMERA_PRESETS = {
+  'wide': {
+    radius: 8,
+    height: 2.0,
+    angle: 0,
+    fov: 55
+  },
+  'medium': {
+    radius: 5.5,
+    height: 1.7,
+    angle: 0,
+    fov: 45
+  },
+  'close-up': {
+    radius: 3.4,
+    height: 1.9,
+    angle: 0,
+    fov: 38
+  },
+  'extreme-close-up': {
+    radius: 2.3,
+    height: 1.7,
+    angle: 0,
+    fov: 32
+  },
+  'low-angle': {
+    radius: 4.5,
+    height: 0.65,
+    angle: 0,
+    fov: 42
+  },
+  'high-angle': {
+    radius: 5,
+    height: 3.6,
+    angle: 0,
+    fov: 45
+  },
+  'side-profile': {
+    radius: 4.2,
+    height: 1.65,
+    angle: Math.PI / 2,
+    fov: 42
+  },
+  'over-the-shoulder': {
+    radius: 3.8,
+    height: 1.65,
+    angle: 0.32,
+    fov: 42
+  },
+  'pov': {
+    radius: 0.2,
+    height: 1.65,
+    angle: 0,
+    fov: 65
+  },
+  'reveal': {
+    radius: 7,
+    height: 2.4,
+    angle: -0.45,
+    fov: 48
+  },
+  'reaction': {
+    radius: 2.8,
+    height: 1.8,
+    angle: 0,
+    fov: 35
+  }
+};
 
 function easeProgress(t, type = 'smooth') {
   switch (type) {
@@ -25,7 +95,27 @@ function easeProgress(t, type = 'smooth') {
   }
 }
 
-function validateConfig(config) {
+function presetPose(name, target) {
+  const preset = CAMERA_PRESETS[name];
+
+  if (!preset) {
+    throw new Error(`Unknown camera preset: ${name}`);
+  }
+
+  const [tx, ty, tz] = target;
+
+  return {
+    position: [
+      tx - preset.radius * Math.sin(preset.angle),
+      preset.height,
+      tz + preset.radius * Math.cos(preset.angle)
+    ],
+    target: [tx, ty, tz],
+    fov: preset.fov
+  };
+}
+
+export function validateCameraConfig(config) {
   if (
     !config ||
     !Number.isFinite(config.duration) ||
@@ -43,7 +133,8 @@ function validateConfig(config) {
     'track',
     'pan',
     'tilt',
-    'orbit'
+    'orbit',
+    'preset'
   ];
 
   config.shots.forEach((shot, i) => {
@@ -58,14 +149,24 @@ function validateConfig(config) {
       throw new Error(`Invalid camera timeline at shot ${i}`);
     }
 
-    if (shot.type === 'orbit') {
+    if (shot.type === 'preset') {
+      if (
+        !CAMERA_PRESETS[shot.preset] ||
+        !Array.isArray(shot.target) ||
+        shot.target.length !== 3 ||
+        !shot.target.every(Number.isFinite)
+      ) {
+        throw new Error(`Invalid camera preset at shot ${i}`);
+      }
+    } else if (shot.type === 'orbit') {
       if (
         !Array.isArray(shot.target) ||
         shot.target.length !== 3 ||
+        !shot.target.every(Number.isFinite) ||
         !shot.from ||
         !shot.to ||
         !['angle', 'radius', 'height'].every(
-          k =>
+          (k) =>
             Number.isFinite(shot.from[k]) &&
             Number.isFinite(shot.to[k])
         ) ||
@@ -93,7 +194,8 @@ function validateConfig(config) {
       if (
         ['pan', 'tilt'].includes(shot.type) &&
         shot.from.position.some(
-          (v, j) => Math.abs(v - shot.to.position[j]) > 0.0001
+          (v, j) =>
+            Math.abs(v - shot.to.position[j]) > 0.0001
         )
       ) {
         throw new Error(
@@ -104,11 +206,25 @@ function validateConfig(config) {
 
     if (
       shot.transitionIn !== undefined &&
-      (!Number.isFinite(shot.transitionIn) ||
+      (
+        !Number.isFinite(shot.transitionIn) ||
         shot.transitionIn < 0 ||
-        shot.transitionIn > shot.end - shot.start)
+        shot.transitionIn > shot.end - shot.start
+      )
     ) {
       throw new Error(`Invalid transitionIn at shot ${i}`);
+    }
+
+    if (
+      shot.shake !== undefined &&
+      (
+        !Number.isFinite(shot.shake.amount ?? 0.025) ||
+        !Number.isFinite(shot.shake.frequency ?? 18) ||
+        (shot.shake.amount ?? 0.025) < 0 ||
+        (shot.shake.frequency ?? 18) < 0
+      )
+    ) {
+      throw new Error(`Invalid camera shake at shot ${i}`);
     }
 
     previousEnd = shot.end;
@@ -117,9 +233,15 @@ function validateConfig(config) {
   if (Math.abs(previousEnd - config.duration) > 0.000001) {
     throw new Error('Camera timeline must cover the full duration');
   }
+
+  return true;
 }
 
 function samplePose(shot, progress) {
+  if (shot.type === 'preset') {
+    return presetPose(shot.preset, shot.target);
+  }
+
   const k = easeProgress(progress, shot.easing);
 
   if (shot.type === 'orbit') {
@@ -162,7 +284,7 @@ function blendPose(a, b, weight) {
 }
 
 export function createCinematicCamera(camera, config) {
-  validateConfig(config);
+  validateCameraConfig(config);
 
   function update(time) {
     const t = THREE.MathUtils.clamp(
@@ -192,7 +314,7 @@ export function createCinematicCamera(camera, config) {
 
     let pose = samplePose(shot, progress);
 
-    // Smoothly blend from the previous shot.
+    // Blend from the previous shot.
     const transition = shot.transitionIn ?? 0;
 
     if (shotIndex > 0 && transition > 0) {
@@ -212,7 +334,7 @@ export function createCinematicCamera(camera, config) {
       }
     }
 
-    // Cinematic camera shake.
+    // Optional cinematic camera shake.
     if (shot.shake) {
       const amount = Math.max(
         0,
@@ -238,7 +360,6 @@ export function createCinematicCamera(camera, config) {
 
     camera.position.set(...pose.position);
     camera.lookAt(...pose.target);
-
     camera.fov = pose.fov;
     camera.updateProjectionMatrix();
 
