@@ -39,19 +39,11 @@
     {
       "start": 3.8,
       "end": 5.5,
-      "type": "dolly",
+      "type": "preset",
+      "preset": "close-up",
       "animation": "FlashlightHold",
-      "from": {
-        "position": [2.1, 1.35, 5.2],
-        "target": [0, 1.2, 0],
-        "fov": 45
-      },
-      "to": {
-        "position": [0, 1.9, 3.4],
-        "target": [0, 1.75, 0],
-        "fov": 38
-      },
-      "easing": "smooth"
+      "target": [0, 1.75, 0],
+      "transitionIn": 0.35
     },
     {
       "start": 5.5,
