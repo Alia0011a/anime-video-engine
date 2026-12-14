@@ -292,6 +292,7 @@ export async function createStage(width, height, sceneConfig) {
   scene.add(windowBloom);
 
   // Moody protagonist key/rim fill so character reads clearly in close-up & 180-deg orbit
+ const characterKey = new THREE.SpotLight(0x88baff, 9.5, 13, Math.PI * 0.32, 0.85, 1.4);
   characterKey.position.set(-2.2, 3.4, 3.6);
   characterKey.target.position.set(0, 1.3, 0);
   scene.add(characterKey);
