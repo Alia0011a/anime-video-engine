@@ -359,7 +359,7 @@ scene.add(characterFill);
 
   function update(t) {
     const time = THREE.MathUtils.clamp(t, 0, CAMERA_CONFIG.duration);
-    const { shot, shotIndex, progress } = cameraRig.update(time);
+    const { shot, shotIndex, progress } = ;
 
     if (characterMixer) {
 const CAMERA_CONFIG = sceneConfig;
