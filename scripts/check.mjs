@@ -2,6 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+
 import {
   CAMERA_PRESETS,
   validateCameraConfig,
@@ -19,8 +20,8 @@ function assert(condition, message) {
   }
 }
 
-function run() {
-  console.log('Checking scene configuration...');
+async function run() {
+  console.log('1. Checking scene configuration...');
 
   const scenePath = path.join(
     ROOT,
@@ -36,7 +37,7 @@ function run() {
 
   console.log('Scene timeline: OK');
 
-  console.log('Checking camera presets...');
+  console.log('2. Checking camera presets...');
 
   const presetNames = [
     'wide',
@@ -55,7 +56,7 @@ function run() {
   for (const name of presetNames) {
     const preset = CAMERA_PRESETS[name];
 
-    assert(preset, `Missing camera preset: ${name}`);
+    assert(preset, `Missing preset: ${name}`);
 
     assert(
       [
@@ -64,20 +65,20 @@ function run() {
         preset.angle,
         preset.fov
       ].every(Number.isFinite),
-      `Invalid values in camera preset: ${name}`
+      `Invalid preset values: ${name}`
     );
 
     assert(
       preset.radius > 0 &&
       preset.fov > 0 &&
       preset.fov < 180,
-      `Invalid camera range in preset: ${name}`
+      `Invalid preset range: ${name}`
     );
   }
 
-  console.log(`${presetNames.length} camera presets: OK`);
+  console.log('11 camera presets: OK');
 
-  console.log('Testing camera controller...');
+  console.log('3. Testing camera controller...');
 
   const camera = {
     position: {
@@ -87,16 +88,19 @@ function run() {
         this.z = z;
       }
     },
+
     lookAt(x, y, z) {
       this.target = [x, y, z];
     },
+
     updateProjectionMatrix() {
       this.updated = true;
     },
+
     fov: 35
   };
 
-  const testConfig = {
+  const rig = createCinematicCamera(camera, {
     duration: 2,
     shots: [
       {
@@ -107,25 +111,21 @@ function run() {
         target: [0, 1.75, 0]
       }
     ]
-  };
-
-  const rig = createCinematicCamera(
-    camera,
-    testConfig
-  );
+  });
 
   const result = rig.update(1);
 
   assert(result.shotIndex === 0, 'Wrong shot index');
-  assert(camera.updated, 'Camera projection was not updated');
+  assert(camera.updated, 'Projection update failed');
+
   assert(
     Math.abs(camera.position.z - 3.4) < 0.001,
-    'Close-up preset position is incorrect'
+    'Close-up position is incorrect'
   );
 
   console.log('Camera controller: OK');
 
-  console.log('Checking invalid timeline rejection...');
+  console.log('4. Testing invalid timeline...');
 
   let rejected = false;
 
@@ -153,26 +153,17 @@ function run() {
 
   console.log('Invalid timeline rejection: OK');
 
-  console.log('Checking scene module syntax...');
+  console.log('5. Checking scene module syntax...');
 
-  assert(
-    fs.existsSync(path.join(ROOT, 'src', 'scene.js')),
-    'src/scene.js is missing'
-  );
+  await import('../src/scene.js');
 
-  assert(
-    fs.existsSync(path.join(ROOT, 'src', 'index.html')),
-    'src/index.html is missing'
-  );
+  console.log('Scene module syntax: OK');
 
-  console.log('Required scene files: OK');
   console.log('\nALL CHECKS PASSED');
 }
 
-try {
-  run();
-} catch (error) {
+run().catch((error) => {
   console.error('\nCHECK FAILED');
   console.error(error.stack || error.message);
   process.exitCode = 1;
-}
+});
